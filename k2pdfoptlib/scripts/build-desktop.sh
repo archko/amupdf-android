@@ -54,6 +54,8 @@ case "$ARCH_NAME" in
         ;;
 esac
 
+CLASSIFIER="$PLATFORM_OS-$PLATFORM_ARCH"
+
 CMAKE_ARGS=(-S "$DESKTOP_DIR/cpp" -B "$BUILD_DIR/cmake" -DCMAKE_BUILD_TYPE=Release)
 if [[ "$PLATFORM_OS" == "macos" ]]; then
     CMAKE_ARGS+=("-DCMAKE_OSX_ARCHITECTURES=$ARCH_NAME")
@@ -78,7 +80,7 @@ RESOURCE_DIR="$BUILD_DIR/classes/natives/$PLATFORM_OS-$PLATFORM_ARCH"
 mkdir -p "$RESOURCE_DIR"
 cp "$BUILT_LIB" "$RESOURCE_DIR/$LIB_FILE"
 
-JAR_FILE="$BUILD_DIR/$ARTIFACT_ID-$VERSION.jar"
+JAR_FILE="$BUILD_DIR/$ARTIFACT_ID-$VERSION-$CLASSIFIER.jar"
 "$JAVA_HOME/bin/jar" --create --file "$JAR_FILE" -C "$BUILD_DIR/classes" .
 
 MAVEN_REPO="${MAVEN_LOCAL_REPO:-$HOME/.m2/repository}"
@@ -101,6 +103,7 @@ cat > "$DEST_DIR/$ARTIFACT_ID-$VERSION.pom" <<EOF
 </project>
 EOF
 
-echo "native: $RESOURCE_DIR/$LIB_FILE"
-echo "jar:    $JAR_FILE"
-echo "maven:  $DEST_DIR"
+echo "native:     $RESOURCE_DIR/$LIB_FILE"
+echo "jar:        $JAR_FILE"
+echo "maven:      $DEST_DIR"
+echo "classifier: $CLASSIFIER"

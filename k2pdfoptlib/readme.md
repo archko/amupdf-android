@@ -32,10 +32,12 @@ k2pdfoptlib/scripts/build-desktop.sh
 默认产物：
 
 - 原生库：`k2pdfoptlib/build/desktop/native/<os>-<arch>/libk2pdfopt_jni.{dylib,so}`
-- JAR：`k2pdfoptlib/build/desktop/k2pdfopt-desktop-0.3.0.jar`
+- JAR：`k2pdfoptlib/build/desktop/k2pdfopt-desktop-0.3.0-<os>-<arch>.jar`
 - Maven：`~/.m2/repository/com/archko/reader/k2pdfopt-desktop/0.3.0/`
 
-桌面工程依赖：
+每个平台按当前机器的操作系统和架构单独生成带 classifier 的 JAR，多个平台共用同一个版本目录，文件互不覆盖。
+
+桌面工程依赖（classifier 按当前平台选择，例如 `macos-arm64`、`linux-x86_64`）：
 
 ```kotlin
 repositories {
@@ -43,7 +45,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.archko.reader:k2pdfopt-desktop:0.3.0")
+    implementation("com.archko.reader:k2pdfopt-desktop:0.3.0:macos-arm64")
 }
 ```
 
