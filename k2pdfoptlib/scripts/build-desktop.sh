@@ -88,6 +88,8 @@ GROUP_PATH="$(printf '%s' "$GROUP_ID" | tr '.' '/')"
 DEST_DIR="$MAVEN_REPO/$GROUP_PATH/$ARTIFACT_ID/$VERSION"
 mkdir -p "$DEST_DIR"
 cp "$JAR_FILE" "$DEST_DIR/"
+# mavenLocal() 需要默认 jar 才能识别该模块，仅有 classifier jar 时无法解析
+cp "$JAR_FILE" "$DEST_DIR/$ARTIFACT_ID-$VERSION.jar"
 cat > "$DEST_DIR/$ARTIFACT_ID-$VERSION.pom" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
