@@ -145,11 +145,11 @@ public class DecodeServiceBase implements DecodeService {
             String key = (String) msg.obj;
             DecodeTask remove = pageTasks.remove(key);
             if (remove != null) {
-                remove.decodeCallback.decodeComplete(null, true, null);
+                remove.decodeCallback.decodeComplete(null, true, key);
             } else {
                 remove = nodeTasks.remove(key);
                 if (remove != null) {
-                    remove.decodeCallback.decodeComplete(null, false, null);
+                    remove.decodeCallback.decodeComplete(null, false, key);
                 }
             }
         }
@@ -612,11 +612,11 @@ public class DecodeServiceBase implements DecodeService {
     }
 
     private void updateImage(final DecodeTask task, Bitmap bitmap) {
-        task.decodeCallback.decodeComplete(bitmap, false, null);
+        task.decodeCallback.decodeComplete(bitmap, false, task.decodeKey);
     }
 
     private void updateThumb(final DecodeTask task, Bitmap bitmap) {
-        task.decodeCallback.decodeComplete(bitmap, true, null);
+        task.decodeCallback.decodeComplete(bitmap, true, task.decodeKey);
     }
 
     private boolean skipInvisible(DecodeTask task, boolean isFullPage) {

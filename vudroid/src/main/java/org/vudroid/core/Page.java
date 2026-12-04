@@ -126,7 +126,8 @@ public class Page {
     }
 
     protected String getKey() {
-        return String.format("%s-%s", index, documentView.decodeService);
+        return String.format("page:%s-%s-%s-%s", index, crop,
+                documentView.getCacheGeneration(), documentView.decodeService);
     }
 
     private Paint strokePaint() {
@@ -284,11 +285,33 @@ public class Page {
     }
 
     public Bitmap getBitmap() {
-        Bitmap bitmap = bitmapWeakReference != null ? bitmapWeakReference.get() : null;
-        if (null == bitmap) {
-            bitmap = BitmapCache.getInstance().getBitmap(getKey());
+        if (bitmap != null && !bitmap.isRecycled()) {
+            return bitmap;
         }
-        return bitmap;
+        Bitmap softBitmap = bitmapWeakReference != null ? bitmapWeakReference.get() : null;
+        if (softBitmap != null && !softBitmap.isRecycled()) {
+            bitmap = softBitmap;
+            return softBitmap;
+        }
+        Bitmap cached = BitmapCache.getInstance().getBitmap(getKey());
+        if (cached != null) {
+            bitmap = cached;
+            bitmapWeakReference = new SoftReference<>(cached);
+        }
+        return cached;
+    }
+
+    private Bitmap getLocalBitmap() {
+        if (bitmap != null && !bitmap.isRecycled()) {
+            return bitmap;
+        }
+        if (bitmapWeakReference != null) {
+            Bitmap softBitmap = bitmapWeakReference.get();
+            if (softBitmap != null && !softBitmap.isRecycled()) {
+                return softBitmap;
+            }
+        }
+        return null;
     }
 
     private void restoreBitmapReference() {
@@ -305,7 +328,7 @@ public class Page {
 
         @Override
         public boolean shouldRender(int pageNumber, boolean isFullPage) {
-            if (getBitmap() != null) {
+            if (getLocalBitmap() != null) {
                 return false;
             }
             //Log.d("TAG", "shouldRender:" + pageNumber);
@@ -349,7 +372,7 @@ public class Page {
                 bitmapWeakReference.clear();
             }
             bitmapWeakReference = new SoftReference<>(newBitmap);
-            documentView.postInvalidate();
+            documentView.postInvalidateNode(bounds);
 
             bitmap = newBitmap;
         }

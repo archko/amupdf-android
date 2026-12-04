@@ -5,6 +5,7 @@ import android.graphics.*;
 import java.lang.ref.SoftReference;
 import java.util.Arrays;
 
+import cn.archko.pdf.core.cache.BitmapCache;
 import cn.archko.pdf.core.cache.BitmapPool;
 
 public class PageTreeNode {
@@ -21,6 +22,8 @@ public class PageTreeNode {
     }
     private Bitmap bitmap;
     private SoftReference<Bitmap> bitmapWeakReference;
+    private String bitmapKey;
+    private String decodeKey;
     private boolean decodingNow;
     private final RectF pageSliceBounds;
     final Page page;
@@ -67,8 +70,9 @@ public class PageTreeNode {
         }
         if (isVisible()) {
             if (!thresholdHit()) {
-                if (getBitmap() != null && !invalidateFlag) {
+                if (getBitmap() != null) {
                     restoreBitmapReference();
+                    invalidateFlag = false;
                 } else {
                     decodePageTreeNode();
                 }
@@ -88,6 +92,8 @@ public class PageTreeNode {
 
     private void invalidateRecursive() {
         invalidateFlag = true;
+        //只清节点引用,图片仍保留在LRU缓存中,避免重新解码时拿旧图挡住新任务
+        release();
         if (children != null) {
             for (PageTreeNode child : children) {
                 child.invalidateRecursive();
@@ -109,6 +115,9 @@ public class PageTreeNode {
 
     void draw(Canvas canvas) {
         if (!isVisible()) {
+            return;
+        }
+        if (!Rect.intersects(documentView.getClipRect(), getTargetRect())) {
             return;
         }
         Bitmap bmp = getBitmap();
@@ -174,15 +183,53 @@ public class PageTreeNode {
     }
 
     public Bitmap getBitmap() {
-        Bitmap bitmap = bitmapWeakReference != null ? bitmapWeakReference.get() : null;
-        //if (null == bitmap) {
-        //    bitmap = BitmapCache.getInstance().getBitmap(getCacheKey());
-        //}
-        return bitmap;
+        if (bitmap != null && !bitmap.isRecycled()) {
+            return bitmap;
+        }
+        if (bitmapWeakReference != null) {
+            Bitmap softBitmap = bitmapWeakReference.get();
+            if (softBitmap != null && !softBitmap.isRecycled()) {
+                bitmap = softBitmap;
+                return softBitmap;
+            }
+        }
+        String key = getCacheKey();
+        Bitmap cached = BitmapCache.getInstance().getNodeBitmap(key);
+        if (cached != null) {
+            bitmap = cached;
+            bitmapKey = key;
+            bitmapWeakReference = new SoftReference<>(cached);
+        }
+        return cached;
+    }
+
+    private Bitmap getLocalBitmap() {
+        if (bitmap != null && !bitmap.isRecycled()) {
+            return bitmap;
+        }
+        if (bitmapWeakReference != null) {
+            Bitmap softBitmap = bitmapWeakReference.get();
+            if (softBitmap != null && !softBitmap.isRecycled()) {
+                return softBitmap;
+            }
+        }
+        return null;
+    }
+
+    private int getZoomBucket() {
+        float zoom = documentView.zoomModel.getZoom();
+        if (zoom <= 0f) {
+            return 0;
+        }
+        //按半个octave量化,避免捏合时产生大量缓存key
+        return (int) Math.round(Math.log(zoom) / Math.log(2) * 2);
     }
 
     private String getCacheKey() {
-        return String.format("page:%s-level:%s-%s-%s-%s-%s", page.index, treeNodeDepthLevel, pageSliceBounds.left, pageSliceBounds.top, pageSliceBounds.right, pageSliceBounds.bottom);
+        return String.format("node:%s-%s-gen:%s-zoom:%s-level:%s-%s-%s-%s-%s",
+                page.index, System.identityHashCode(documentView.decodeService),
+                documentView.getCacheGeneration(), getZoomBucket(), treeNodeDepthLevel,
+                pageSliceBounds.left, pageSliceBounds.top, pageSliceBounds.right, pageSliceBounds.bottom);
     }
 
     private void restoreBitmapReference() {
@@ -197,6 +244,19 @@ public class PageTreeNode {
             //            page.index, documentView.getWidth(), documentView.getHeight(), bitmap.getWidth(), bitmap.getHeight(),
             //            page.bounds, getCacheKey()));
             //}
+            String resultKey = args instanceof String ? (String) args : null;
+            if (bitmap == null) {
+                if (resultKey == null || resultKey.equals(decodeKey)) {
+                    setDecodingNow(false);
+                }
+                return;
+            }
+
+            //解码期间缩放档位/切边代次/节点已变化,这张图从未发布过,只能回池
+            if (resultKey != null && !resultKey.equals(getCacheKey())) {
+                BitmapPool.getInstance().release(bitmap);
+                return;
+            }
 
             setBitmap(bitmap);
             invalidateFlag = false;
@@ -207,7 +267,7 @@ public class PageTreeNode {
 
         @Override
         public boolean shouldRender(int pageNumber, boolean isFullPage) {
-            Bitmap bmp = getBitmap();
+            Bitmap bmp = getLocalBitmap();
             if (bmp != null && !bmp.isRecycled()) {
                 return false;
             }
@@ -231,7 +291,8 @@ public class PageTreeNode {
             return;
         }
         setDecodingNow(true);
-        documentView.decodeService.decodePage(getCacheKey(),
+        decodeKey = getCacheKey();
+        documentView.decodeService.decodePage(decodeKey,
                 this,
                 page.crop,
                 page.index,
@@ -254,24 +315,38 @@ public class PageTreeNode {
 
     private void setBitmap(Bitmap newBitmap) {
         if (newBitmap == null ||
-                (newBitmap != null && newBitmap.getWidth() == -1 && newBitmap.getHeight() == -1)) {
+                (newBitmap.getWidth() == -1 && newBitmap.getHeight() == -1)) {
             release();
             return;
         }
 
         if (bitmap != newBitmap) {
             release();
-            bitmapWeakReference = new SoftReference<>(newBitmap);
             bitmap = newBitmap;
-            documentView.postInvalidate();
+            bitmapWeakReference = new SoftReference<>(newBitmap);
+            bitmapKey = getCacheKey();
+            //缓存持有强引用,淘汰只删表项,绝不recycle
+            BitmapCache.getInstance().addNodeBitmap(bitmapKey, newBitmap);
+            documentView.postInvalidateNode(getTargetRect());
         }
     }
 
+    /**
+     * 只释放节点自身的引用,图片交给LRU缓存。离屏/回收时不要放回BitmapPool,
+     * 因为缓存里可能还有别的节点/页面引用同一张图。
+     */
     private void release() {
         if (bitmap != null) {
-            bitmapWeakReference.clear();
-            BitmapPool.getInstance().release(bitmap);
+            if (!bitmap.isRecycled()) {
+                String key = bitmapKey != null ? bitmapKey : getCacheKey();
+                BitmapCache.getInstance().addNodeBitmap(key, bitmap);
+            }
             bitmap = null;
+            bitmapKey = null;
+        }
+        if (bitmapWeakReference != null) {
+            bitmapWeakReference.clear();
+            bitmapWeakReference = null;
         }
     }
 
@@ -306,7 +381,10 @@ public class PageTreeNode {
         if (!isDecodingNow()) {
             return;
         }
-        documentView.decodeService.stopDecoding(getCacheKey());
+        if (decodeKey != null) {
+            documentView.decodeService.stopDecoding(decodeKey);
+            decodeKey = null;
+        }
         setDecodingNow(false);
     }
 

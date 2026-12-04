@@ -6,6 +6,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.util.Log;
 
+import com.artifex.mupdf.fitz.DisplayList;
 import com.artifex.mupdf.fitz.Document;
 import com.artifex.mupdf.fitz.Link;
 import com.artifex.mupdf.fitz.Location;
@@ -32,6 +33,8 @@ public class PdfPage implements CodecPage {
     int pdfPageWidth;
     int pdfPageHeight;
     private Document doc;
+    private DisplayList displayList;
+    private final Object displayListLock = new Object();
 
     public PdfPage(Document core, long pageHandle) {
         this.pageHandle = pageHandle;
@@ -55,11 +58,41 @@ public class PdfPage implements CodecPage {
     }
 
     public void loadPage(int pageno) {
-        page = doc.loadPage(pageno);
+        synchronized (displayListLock) {
+            destroyDisplayListLocked();
+            if (page != null) {
+                page.destroy();
+            }
+            pageHandle = pageno;
+            page = doc.loadPage(pageno);
+        }
     }
 
     public void setPage(Page page) {
-        this.page = page;
+        synchronized (displayListLock) {
+            destroyDisplayListLocked();
+            this.page = page;
+        }
+    }
+
+    private void destroyDisplayListLocked() {
+        if (displayList != null) {
+            try {
+                displayList.destroy();
+            } catch (Exception e) {
+                Log.e("PdfPage", "destroy displayList error: " + e.getMessage());
+            }
+            displayList = null;
+        }
+    }
+
+    /**
+     * 页面内容或PDF注释发生变化时,需要让DisplayList失效,下次绘制时重新解析。
+     */
+    public void invalidateDisplayList() {
+        synchronized (displayListLock) {
+            destroyDisplayListLocked();
+        }
     }
 
     public Page getPage() {
@@ -102,18 +135,38 @@ public class PdfPage implements CodecPage {
 
         //Log.d("TAG", String.format("page:%s, scale:%s, patchX:%s, patchY:%s, width:%s, height:%s, %s", pageHandle, scale, patchX, patchY, width, height, cropBound));
 
-        com.artifex.mupdf.fitz.Matrix ctm = new com.artifex.mupdf.fitz.Matrix(scale);
-        AndroidDrawDevice dev = new AndroidDrawDevice(bitmap, patchX, patchY, 0, 0, width, height);
-
         if (pageHandle == -1) {
             return bitmap;
         }
+
+        com.artifex.mupdf.fitz.Matrix ctm = new com.artifex.mupdf.fitz.Matrix(scale);
+        AndroidDrawDevice dev = new AndroidDrawDevice(bitmap, patchX, patchY, 0, 0, width, height);
+
         try {
-            page.run(dev, ctm, null);
+            synchronized (displayListLock) {
+                if (displayList == null && page != null) {
+                    try {
+                        //true: 包含PDF自带的annotations,与page.run语义一致
+                        displayList = page.toDisplayList(true);
+                    } catch (Exception e) {
+                        displayList = null;
+                    }
+                }
+                //scissor是device空间,只绘制当前块覆盖的区域
+                com.artifex.mupdf.fitz.Rect scissor =
+                        new com.artifex.mupdf.fitz.Rect(patchX, patchY, patchX + width, patchY + height);
+                if (displayList != null) {
+                    displayList.run(dev, ctm, scissor, null);
+                } else if (page != null) {
+                    page.run(dev, ctm, null);
+                }
+            }
         } catch (Exception e) {
+            Log.e("PdfPage", "render displayList error: " + e.getMessage());
+        } finally {
+            dev.close();
+            dev.destroy();
         }
-        dev.close();
-        dev.destroy();
 
         return bitmap;
     }
@@ -155,8 +208,12 @@ public class PdfPage implements CodecPage {
     public synchronized void recycle() {
         if (pageHandle >= 0) {
             pageHandle = -1;
-            if (page != null) {
-                page.destroy();
+            synchronized (displayListLock) {
+                destroyDisplayListLocked();
+                if (page != null) {
+                    page.destroy();
+                    page = null;
+                }
             }
         }
     }

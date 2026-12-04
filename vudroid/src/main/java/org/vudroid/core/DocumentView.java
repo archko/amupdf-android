@@ -31,6 +31,7 @@ import org.vudroid.core.multitouch.MultiTouchZoom;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import androidx.annotation.Nullable;
 import cn.archko.pdf.core.cache.BitmapCache;
@@ -65,6 +66,13 @@ public class DocumentView extends View implements ZoomListener {
     private int oriention = VERTICAL;
     private ColorFilter filter;
 
+    private static final AtomicInteger CACHE_GENERATION = new AtomicInteger();
+    private int cacheGeneration = CACHE_GENERATION.incrementAndGet();
+    private final Rect clipRect = new Rect();
+    private boolean invalidateScheduled;
+    private boolean fullInvalidatePending;
+    private final Rect pendingDirtyRect = new Rect();
+
     AnnotationManager annotationManager = null;
     private boolean selection;
     private boolean draw;
@@ -97,12 +105,21 @@ public class DocumentView extends View implements ZoomListener {
         return oriention;
     }
 
+    int getCacheGeneration() {
+        return cacheGeneration;
+    }
+
+    private void invalidateCacheGeneration() {
+        cacheGeneration = CACHE_GENERATION.incrementAndGet();
+        BitmapCache.getInstance().clearNode();
+    }
+
     public void setOriention(int oriention) {
         if (this.oriention != oriention) {
             pageToGoTo = getCurrentPage();
             this.oriention = oriention;
             zoomModel.setZoom(1f);
-            BitmapCache.getInstance().clearNode();
+            invalidateCacheGeneration();
             if (null != decodeService) {
                 decodeService.setOriention(oriention);
             }
@@ -116,6 +133,7 @@ public class DocumentView extends View implements ZoomListener {
     public void setCrop(boolean crop) {
         if (this.crop != crop) {
             this.crop = crop;
+            invalidateCacheGeneration();
             isInitialized = false;
             pageToGoTo = getCurrentPage();
             init();
@@ -360,6 +378,7 @@ public class DocumentView extends View implements ZoomListener {
 
     public void showDocument(boolean crop) {
         this.crop = crop;
+        invalidateCacheGeneration();
         // use post to ensure that document view has width and height before decoding begin
         post(() -> {
             init();
@@ -706,21 +725,93 @@ public class DocumentView extends View implements ZoomListener {
         return viewRect;
     }
 
+    Rect getClipRect() {
+        return clipRect;
+    }
+
+    /**
+     * 节点完成解码后合并到下一帧,只刷新对应区域。
+     */
+    void postInvalidateNode(Rect docRect) {
+        synchronized (this) {
+            if (docRect == null) {
+                fullInvalidatePending = true;
+                pendingDirtyRect.setEmpty();
+            } else if (!fullInvalidatePending) {
+                Rect r = new Rect(docRect);
+                r.offset(-getScrollX(), -getScrollY());
+                if (r.intersect(0, 0, getWidth(), getHeight())) {
+                    if (pendingDirtyRect.isEmpty()) {
+                        pendingDirtyRect.set(r);
+                    } else {
+                        pendingDirtyRect.union(r);
+                    }
+                } else {
+                    return;
+                }
+            }
+            if (invalidateScheduled) {
+                return;
+            }
+            invalidateScheduled = true;
+        }
+        postOnAnimation(invalidateRunnable);
+    }
+
+    void postInvalidateNode(RectF docRect) {
+        if (docRect == null) {
+            postInvalidateNode((Rect) null);
+        } else {
+            postInvalidateNode(new Rect((int) docRect.left, (int) docRect.top,
+                    (int) Math.ceil(docRect.right), (int) Math.ceil(docRect.bottom)));
+        }
+    }
+
+    private final Runnable invalidateRunnable = new Runnable() {
+        @Override
+        public void run() {
+            boolean full;
+            Rect dirty;
+            synchronized (DocumentView.this) {
+                full = fullInvalidatePending;
+                dirty = new Rect(pendingDirtyRect);
+                fullInvalidatePending = false;
+                pendingDirtyRect.setEmpty();
+                invalidateScheduled = false;
+            }
+            if (full || dirty.isEmpty()) {
+                postInvalidateOnAnimation();
+            } else {
+                postInvalidateOnAnimation(dirty.left, dirty.top, dirty.right, dirty.bottom);
+            }
+        }
+    };
+
+    private boolean intersectsClip(RectF bounds) {
+        return bounds != null && bounds.right > clipRect.left && bounds.left < clipRect.right
+                && bounds.bottom > clipRect.top && bounds.top < clipRect.bottom;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        canvas.getClipBounds(clipRect);
         Page page;
         int current = binarySearchCurrentPage();
         if (current == -1) {
             for (int i = 0; i < pages.size(); i++) {
                 page = pages.valueAt(i);
-                page.draw(canvas);
+                if (intersectsClip(page.bounds)) {
+                    page.draw(canvas);
+                }
             }
         } else {
             for (int i = current; i < pages.size(); i++) {
                 page = pages.valueAt(i);
                 if (page.isVisible()) {
-                    page.draw(canvas);
+                    if (intersectsClip(page.bounds)) {
+                        page.draw(canvas);
+                    }
                 } else {
                     break;
                 }
@@ -729,7 +820,9 @@ public class DocumentView extends View implements ZoomListener {
             for (int i = current; i >= 0; i--) {
                 page = pages.valueAt(i);
                 if (page.isVisible()) {
-                    page.draw(canvas);
+                    if (intersectsClip(page.bounds)) {
+                        page.draw(canvas);
+                    }
                 } else {
                     break;
                 }
