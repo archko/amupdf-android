@@ -133,6 +133,7 @@
                 <data android:pathPattern="/.*\.djvu" />
                 <data android:pathPattern="/.*\.pptx" />
                 <data android:pathPattern="/.*\.docx" />
+                <data android:pathPattern="/.*\.doc" />
                 <data android:pathPattern="/.*\.xlsx" />
             </intent-filter>
         </activity>

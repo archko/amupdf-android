@@ -1151,7 +1151,9 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             controllerListener: ControllerListener?,
         ): AViewController {
             if (viewMode == ViewMode.CROP) {
-                if (IntentFile.isEpub(path) || IntentFile.isMobi(path)) {
+                if (IntentFile.isEpub(path) || IntentFile.isMobi(path)
+                    || IntentFile.isDocx(path) || IntentFile.isDoc(path)
+                ) {
                     return AEpubViewController(
                         context,
                         scope,
@@ -1204,7 +1206,9 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                     controllerListener,
                 )
             } else {
-                if (IntentFile.isEpub(path) || IntentFile.isMobi(path)) {
+                if (IntentFile.isEpub(path) || IntentFile.isMobi(path)
+                    || IntentFile.isDocx(path) || IntentFile.isDoc(path)
+                ) {
                     return AEpubViewController(
                         context,
                         scope,

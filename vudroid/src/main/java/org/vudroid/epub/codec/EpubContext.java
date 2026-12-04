@@ -22,12 +22,6 @@ public class EpubContext implements CodecContext {
                 return null;
             }
             path = result.getAbsolutePath();
-        } else if (IntentFile.INSTANCE.isDocx(fileName)) {
-            File result = LibMobi.convertDocxToHtml(new File(fileName));
-            if (null == result || !result.exists()) {
-                return null;
-            }
-            path = result.getAbsolutePath();
         }
         Log.d("TAG", "open epub:" + path);
 

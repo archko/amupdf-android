@@ -72,4 +72,6 @@ dependencies {
     }
 
     api(libs.tiff.loader)
+    api(libs.djvu.loader)
+    api(libs.mobi.loader)
 }

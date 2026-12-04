@@ -26,7 +26,7 @@ room = "2.8.0"
 constraintLayout = "2.2.1"
 umengCommon = "9.6.5"
 umengAsms = "1.8.0"
-tiff-android = "1.1.7"
+arch-image = "1.1.8"
 penfeizhou = "3.0.5"
 android-gif-drawable = "1.2.32"
 
@@ -98,7 +98,12 @@ juniversalchardet = { module = "com.github.albfernandez:juniversalchardet", vers
 
 penfeizhou-awebp = { group = "com.github.penfeizhou.android.animation", name = "awebp", version.ref = "penfeizhou" }
 android-gif-drawable = { module = "pl.droidsonroids.gif:android-gif-drawable", version.ref = "android-gif-drawable" }
-tiff-loader = { module = "com.archko.reader.image:library-android", version.ref = "tiff-android" }
+tiff-loader = { module = "com.archko.reader.image:tiff-android", version.ref = "arch-image" }
+tiff-loader-jar = { module = "com.archko.reader.image:tiff-desktop", version.ref = "arch-image" }
+djvu-loader = { module = "com.archko.reader.image:djvu-android", version.ref = "arch-image" }
+djvu-loader-jar = { module = "com.archko.reader.image:djvu-desktop", version.ref = "arch-image" }
+mobi-loader = { module = "com.archko.reader.image:mobi-android", version.ref = "arch-image" }
+mobi-loader-jar = { module = "com.archko.reader.image:mobi-desktop", version.ref = "arch-image" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }

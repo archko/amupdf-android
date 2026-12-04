@@ -189,7 +189,8 @@ public class DecodeServiceBase implements DecodeService {
 
     public static CodecContext openContext(String path) {
         if (IntentFile.INSTANCE.isEpub(path) || IntentFile.INSTANCE.isMobi(path)
-                || IntentFile.INSTANCE.isDocx(path) || IntentFile.INSTANCE.isAzw(path)) {
+                || IntentFile.INSTANCE.isDocx(path) || IntentFile.INSTANCE.isAzw(path)
+                || IntentFile.INSTANCE.isDoc(path)) {
             return new EpubContext();
         } else if (IntentFile.INSTANCE.isMuPdf(path)) {
             return new PdfContext();
