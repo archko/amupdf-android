@@ -137,6 +137,7 @@ public class DocumentView extends View implements ZoomListener {
             isInitialized = false;
             pageToGoTo = getCurrentPage();
             init();
+            updatePageVisibility();
         }
     }
 
@@ -817,7 +818,7 @@ public class DocumentView extends View implements ZoomListener {
                 }
             }
 
-            for (int i = current; i >= 0; i--) {
+            for (int i = current - 1; i >= 0; i--) {
                 page = pages.valueAt(i);
                 if (page.isVisible()) {
                     if (intersectsClip(page.bounds)) {

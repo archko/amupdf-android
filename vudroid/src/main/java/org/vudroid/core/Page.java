@@ -18,7 +18,10 @@ import org.vudroid.core.codec.SearchResult;
 
 import java.lang.ref.SoftReference;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 import cn.archko.pdf.core.cache.BitmapCache;
 import cn.archko.pdf.core.common.AnnotationManager;
@@ -32,7 +35,6 @@ import cn.archko.pdf.core.link.Hyperlink;
 public class Page {
     final int index;
     RectF bounds;
-    private PageTreeNode node;
     private DocumentView documentView;
     public List<Hyperlink> links;
     private final TextPaint textPaint = textPaint();
@@ -42,7 +44,6 @@ public class Page {
     private final Paint searchPaint = searchPaint();
     private RectF speakingRect = new RectF();
     private final Paint speakingPaint = speakingPaint();
-    public static final int ZOOM_THRESHOLD = 2;
     private boolean decodingNow;
     private Bitmap bitmap;
     private SoftReference<Bitmap> bitmapWeakReference;
@@ -56,13 +57,22 @@ public class Page {
     private List<RectF> selectionRects;
     private Paint selectionPaint;
 
+    // LOD 分块：同一时刻只保留一个层级的可见 tile，不再递归分裂
+    private static final int MAX_TILE_AXIS = 64;
+    private final HashMap<Long, PageTreeNode> tileMap = new HashMap<>();
+    private final List<PageTreeNode> visibleTiles = new ArrayList<>();
+    // 层级切换时的旧层级过渡图，新层级就绪后释放
+    private final List<PageTreeNode> fallbackTiles = new ArrayList<>();
+    private int lodCols = 1;
+    private int lodRows = 1;
+    private int lodLevel = Integer.MIN_VALUE;
+
     Page(DocumentView documentView, int index, boolean crop, ColorFilter filter) {
         this.documentView = documentView;
         this.index = index;
         this.crop = crop;
         this.filter = filter;
         fillPaint = fillPaint();
-        node = new PageTreeNode(documentView, new RectF(0, 0, 1, 1), this, ZOOM_THRESHOLD, null, filter);
         initSelectionPaint();
     }
 
@@ -115,7 +125,7 @@ public class Page {
             canvas.drawText("Page:" + (index + 1), bounds.centerX(), bounds.centerY(), textPaint);
         }
 
-        node.draw(canvas);
+        drawTiles(canvas);
         //canvas.drawLine(bounds.left, bounds.top, bounds.right, bounds.top, strokePaint);
         canvas.drawLine(bounds.left, bounds.bottom, bounds.right / 5, bounds.bottom, strokePaint);
         drawPageLinks(canvas);
@@ -193,7 +203,12 @@ public class Page {
     public void applyFilter(ColorFilter filter) {
         this.filter = filter;
         fillPaint.setColorFilter(filter);
-        node.applyFilter(filter);
+        for (PageTreeNode tile : tileMap.values()) {
+            tile.applyFilter(filter);
+        }
+        for (PageTreeNode tile : fallbackTiles) {
+            tile.applyFilter(filter);
+        }
     }
 
     public float getAspectRatio() {
@@ -225,7 +240,12 @@ public class Page {
 
     void setBounds(RectF pageBounds) {
         bounds = pageBounds;
-        node.invalidateNodeBounds();
+        for (PageTreeNode tile : tileMap.values()) {
+            tile.invalidateNodeBounds();
+        }
+        for (PageTreeNode tile : fallbackTiles) {
+            tile.invalidateNodeBounds();
+        }
 
         updatePageSearchBox();
     }
@@ -243,7 +263,7 @@ public class Page {
                     decodePageThumb();
                 }
             }
-            node.updateVisibility();
+            updateLodTiles();
         } else {
             recycle();
         }
@@ -281,7 +301,7 @@ public class Page {
     private void recycle() {
         stopDecodingThisNode();
         setBitmap(null);
-        node.recycleChildren();
+        releaseTiles();
     }
 
     public Bitmap getBitmap() {
@@ -397,7 +417,171 @@ public class Page {
     }
 
     public void invalidate() {
-        node.invalidate();
+        if (isVisible()) {
+            updateLodTiles();
+        } else {
+            recycle();
+        }
+    }
+
+    private static long tileKey(int row, int col) {
+        return ((long) row << 32) | (col & 0xffffffffL);
+    }
+
+    private static float clamp01(float value) {
+        return value < 0f ? 0f : (value > 1f ? 1f : value);
+    }
+
+    private int getZoomBucket() {
+        float zoom = documentView.zoomModel.getZoom();
+        if (zoom <= 0f) {
+            return 0;
+        }
+        //与 PageTreeNode 的缓存档位保持一致
+        return (int) Math.round(Math.log(zoom) / Math.log(2) * 2);
+    }
+
+    /**
+     * 根据当前缩放选择 LOD 层级，只为可见区域创建 tile。
+     *
+     * 层级按“tile 目标像素约等于一屏”计算：适配缩放时通常整页一块，
+     * 放大后自动拆成若干屏大小的块；同一时刻只保留一个层级。
+     */
+    private void updateLodTiles() {
+        if (bounds == null || bounds.width() <= 0f || bounds.height() <= 0f) {
+            return;
+        }
+
+        int targetWidth = Math.max(1, documentView.getWidth());
+        int targetHeight = Math.max(1, documentView.getHeight());
+        int cols = Math.max(1, (int) Math.ceil(bounds.width() / targetWidth));
+        int rows = Math.max(1, (int) Math.ceil(bounds.height() / targetHeight));
+        cols = Math.min(cols, MAX_TILE_AXIS);
+        rows = Math.min(rows, MAX_TILE_AXIS);
+        int level = getZoomBucket() * 1000000 + cols * 1000 + rows;
+
+        if (level != lodLevel) {
+            //旧层级的已解码 tile 先作为过渡层，新层级全部就绪后再释放
+            releaseFallbackTiles();
+            Iterator<Map.Entry<Long, PageTreeNode>> oldIterator = tileMap.entrySet().iterator();
+            while (oldIterator.hasNext()) {
+                PageTreeNode tile = oldIterator.next().getValue();
+                if (tile.hasBitmap()) {
+                    tile.invalidateNodeBounds();
+                    fallbackTiles.add(tile);
+                } else {
+                    tile.recycle();
+                }
+                oldIterator.remove();
+            }
+            visibleTiles.clear();
+            lodCols = cols;
+            lodRows = rows;
+            lodLevel = level;
+        }
+
+        RectF view = documentView.getViewRectForPage();
+        float localLeft = clamp01((view.left - bounds.left) / bounds.width());
+        float localRight = clamp01((view.right - bounds.left) / bounds.width());
+        float localTop = clamp01((view.top - bounds.top) / bounds.height());
+        float localBottom = clamp01((view.bottom - bounds.top) / bounds.height());
+
+        int colStart = (int) Math.floor(localLeft * lodCols);
+        int colEnd = (int) Math.ceil(localRight * lodCols) - 1;
+        int rowStart = (int) Math.floor(localTop * lodRows);
+        int rowEnd = (int) Math.ceil(localBottom * lodRows) - 1;
+        colStart = Math.max(0, Math.min(colStart, lodCols - 1));
+        colEnd = Math.max(0, Math.min(colEnd, lodCols - 1));
+        rowStart = Math.max(0, Math.min(rowStart, lodRows - 1));
+        rowEnd = Math.max(0, Math.min(rowEnd, lodRows - 1));
+
+        // 移除不再需要的 tile，图片仍保留在 LRU 缓存中
+        if (!tileMap.isEmpty()) {
+            Iterator<Map.Entry<Long, PageTreeNode>> iterator = tileMap.entrySet().iterator();
+            while (iterator.hasNext()) {
+                PageTreeNode tile = iterator.next().getValue();
+                if (tile.row < rowStart || tile.row > rowEnd
+                        || tile.col < colStart || tile.col > colEnd) {
+                    tile.recycle();
+                    iterator.remove();
+                }
+            }
+        }
+
+        visibleTiles.clear();
+        for (int row = rowStart; row <= rowEnd; row++) {
+            for (int col = colStart; col <= colEnd; col++) {
+                long key = tileKey(row, col);
+                PageTreeNode tile = tileMap.get(key);
+                if (tile == null) {
+                    RectF slice = new RectF(
+                            col / (float) lodCols,
+                            row / (float) lodRows,
+                            (col + 1) / (float) lodCols,
+                            (row + 1) / (float) lodRows);
+                    tile = new PageTreeNode(documentView, slice, this, lodLevel, row, col, filter);
+                    tileMap.put(key, tile);
+                }
+                visibleTiles.add(tile);
+            }
+        }
+
+        for (PageTreeNode tile : visibleTiles) {
+            tile.updateVisibility();
+        }
+
+        if (!fallbackTiles.isEmpty() && allVisibleTilesReady()) {
+            releaseFallbackTiles();
+        }
+    }
+
+    private void drawTiles(Canvas canvas) {
+        if (!allVisibleTilesReady()) {
+            for (PageTreeNode tile : fallbackTiles) {
+                tile.draw(canvas);
+            }
+        }
+        for (PageTreeNode tile : visibleTiles) {
+            tile.draw(canvas);
+        }
+    }
+
+    private boolean allVisibleTilesReady() {
+        if (visibleTiles.isEmpty()) {
+            return false;
+        }
+        for (PageTreeNode tile : visibleTiles) {
+            if (!tile.hasBitmap()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void onTileReady() {
+        if (!fallbackTiles.isEmpty() && allVisibleTilesReady()) {
+            releaseFallbackTiles();
+            documentView.postInvalidateNode(bounds);
+        }
+    }
+
+    private void releaseFallbackTiles() {
+        for (PageTreeNode tile : fallbackTiles) {
+            tile.recycle();
+        }
+        fallbackTiles.clear();
+    }
+
+    private void releaseTiles() {
+        for (PageTreeNode tile : tileMap.values()) {
+            tile.recycle();
+        }
+        tileMap.clear();
+        visibleTiles.clear();
+        releaseFallbackTiles();
+        lodCols = 1;
+        lodRows = 1;
+        lodLevel = Integer.MIN_VALUE;
     }
 
     private void drawPageLinks(Canvas canvas) {
@@ -658,7 +842,8 @@ public class Page {
         return "Page{" +
                 "index=" + index +
                 ", bounds=" + bounds +
-                ", node=" + node +
+                ", tiles=" + tileMap.size() +
+                ", lod=" + lodCols + "x" + lodRows +
                 ", aspectRatio=" + aspectRatio +
                 '}';
     }
