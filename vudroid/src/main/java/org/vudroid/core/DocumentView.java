@@ -59,6 +59,7 @@ public class DocumentView extends View implements ZoomListener {
     private final Flinger scroller;
     DecodingProgressModel progressModel;
     private RectF viewRect;
+    private RectF viewRectForPage;
     private boolean inZoom;
     private MultiTouchZoom multiTouchZoom;
     public static final int HORIZONTAL = LinearLayout.HORIZONTAL;
@@ -70,8 +71,6 @@ public class DocumentView extends View implements ZoomListener {
     private int cacheGeneration = CACHE_GENERATION.incrementAndGet();
     private final Rect clipRect = new Rect();
     private boolean invalidateScheduled;
-    private boolean fullInvalidatePending;
-    private final Rect pendingDirtyRect = new Rect();
 
     AnnotationManager annotationManager = null;
     private boolean selection;
@@ -84,6 +83,9 @@ public class DocumentView extends View implements ZoomListener {
     private float selectionEndX, selectionEndY;
     private float pageSelectionStartX, pageSelectionStartY;
     private float pageSelectionEndX, pageSelectionEndY;
+
+    // 缩放结束后忽略紧接着的一次单击,避免松手被当成点击而跳页
+    private boolean ignoreNextTap = false;
 
     // 绘制模式相关状态
     private boolean isDrawing = false;
@@ -328,6 +330,10 @@ public class DocumentView extends View implements ZoomListener {
     }
 
     private void updatePageVisibility() {
+        //onLayout/scroll 的 post 可能早于 init 执行，pages 为空时直接返回
+        if (!isInitialized || pages.size() == 0) {
+            return;
+        }
         List<Page> visibleList = new ArrayList<>();
 
         int currentPage = binarySearchCurrentPage();
@@ -580,6 +586,22 @@ public class DocumentView extends View implements ZoomListener {
 
             if (multiTouchZoom.isResetLastPointAfterZoom()) {
                 multiTouchZoom.setResetLastPointAfterZoom(false);
+                // 缩放期间手势检测器没有收到事件,内部保存的还是缩放前的触点和待触发的单击,
+                // 直接继续处理会按旧触点算出一大段位移,或者把松手当成点击导致跳页。
+                // 先取消残留手势,再用当前触点重新起始一次,后续移动才以当前位置为基准。
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                mGestureDetector.onTouchEvent(cancel);
+                cancel.recycle();
+
+                if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    MotionEvent down = MotionEvent.obtain(ev);
+                    down.setAction(MotionEvent.ACTION_DOWN);
+                    mGestureDetector.onTouchEvent(down);
+                    down.recycle();
+                    ignoreNextTap = true;
+                }
+                return true;
             }
         }
 
@@ -693,6 +715,14 @@ public class DocumentView extends View implements ZoomListener {
 
         }
         viewRect = null;
+        viewRectForPage = null;
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        viewRect = null;
+        viewRectForPage = null;
     }
 
     RectF getViewRect() {
@@ -709,7 +739,7 @@ public class DocumentView extends View implements ZoomListener {
      * @return
      */
     RectF getViewRectForPage() {
-        if (viewRect == null) {
+        if (viewRectForPage == null) {
             float width = getWidth();
             float height = getHeight();
             float left = getScrollX();
@@ -721,9 +751,9 @@ public class DocumentView extends View implements ZoomListener {
                 height = height * 1.2f;
                 top = top - height * 0.2f;
             }
-            viewRect = new RectF(left, top, getScrollX() + width, getScrollY() + height);
+            viewRectForPage = new RectF(left, top, getScrollX() + width, getScrollY() + height);
         }
-        return viewRect;
+        return viewRectForPage;
     }
 
     Rect getClipRect() {
@@ -731,32 +761,21 @@ public class DocumentView extends View implements ZoomListener {
     }
 
     /**
-     * 节点完成解码后合并到下一帧,只刷新对应区域。
+     * 解码完成/缓存命中后请求重绘。
+     *
+     * 这里必须使用整视图重绘：带矩形的 invalidate 坐标是内容坐标，框架内部还会
+     * 再减去 scroll，之前手动减去 scroll 会导致翻页后脏矩形被平移出屏幕，表现为
+     * 只有缩略图、滑动一下才出现高清图。
      */
     void postInvalidateNode(Rect docRect) {
+        //解码线程也会调用,这里不做跨线程的可见性判断,直接合并成一次整视图重绘。
         synchronized (this) {
-            if (docRect == null) {
-                fullInvalidatePending = true;
-                pendingDirtyRect.setEmpty();
-            } else if (!fullInvalidatePending) {
-                Rect r = new Rect(docRect);
-                r.offset(-getScrollX(), -getScrollY());
-                if (r.intersect(0, 0, getWidth(), getHeight())) {
-                    if (pendingDirtyRect.isEmpty()) {
-                        pendingDirtyRect.set(r);
-                    } else {
-                        pendingDirtyRect.union(r);
-                    }
-                } else {
-                    return;
-                }
-            }
             if (invalidateScheduled) {
                 return;
             }
             invalidateScheduled = true;
         }
-        postOnAnimation(invalidateRunnable);
+        post(invalidateRunnable);
     }
 
     void postInvalidateNode(RectF docRect) {
@@ -771,20 +790,10 @@ public class DocumentView extends View implements ZoomListener {
     private final Runnable invalidateRunnable = new Runnable() {
         @Override
         public void run() {
-            boolean full;
-            Rect dirty;
             synchronized (DocumentView.this) {
-                full = fullInvalidatePending;
-                dirty = new Rect(pendingDirtyRect);
-                fullInvalidatePending = false;
-                pendingDirtyRect.setEmpty();
                 invalidateScheduled = false;
             }
-            if (full || dirty.isEmpty()) {
-                postInvalidateOnAnimation();
-            } else {
-                postInvalidateOnAnimation(dirty.left, dirty.top, dirty.right, dirty.bottom);
-            }
+            postInvalidateOnAnimation();
         }
     };
 
@@ -1093,6 +1102,10 @@ public class DocumentView extends View implements ZoomListener {
 
         @Override
         public boolean onSingleTapConfirmed(MotionEvent e) {
+            if (ignoreNextTap) {
+                ignoreNextTap = false;
+                return true;
+            }
             Page page = getEventPage(e);
             Page evPage = tryHyperlink(e, page);
             if (evPage != null) {
@@ -1124,6 +1137,7 @@ public class DocumentView extends View implements ZoomListener {
         }
 
         public boolean onDown(MotionEvent ev) {
+            ignoreNextTap = false;
             stopScroller();
             return false;
         }
@@ -1139,6 +1153,7 @@ public class DocumentView extends View implements ZoomListener {
         }
 
         public boolean onScroll(MotionEvent ev, MotionEvent e2, float distanceX, float distanceY) {
+            ignoreNextTap = false;
             scrollBy((int) distanceX, (int) distanceY);
             return true;
         }
@@ -1499,6 +1514,8 @@ public class DocumentView extends View implements ZoomListener {
 
         public void startScroll(int startX, int startY, int dx, int dy, int duration) {
             if (duration == 0) {
+                //先终止正在进行的惯性滑动,否则旧的FlingRunnable会继续推进同一个scroller把位置拉回去
+                scroller.forceFinished(true);
                 scrollBy(dx, dy);
                 DocumentView.this.invalidate();
             } else {
@@ -1508,6 +1525,10 @@ public class DocumentView extends View implements ZoomListener {
 
         @Override
         public void run() {
+            //新的滑动/惯性已经接管scroller时,旧的回调直接退出,避免同一帧被推进两次
+            if (mCurrentFlingRunnable != this) {
+                return;
+            }
             if (scroller.isFinished()) {
                 return;
             }

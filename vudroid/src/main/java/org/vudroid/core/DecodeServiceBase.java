@@ -311,7 +311,7 @@ public class DecodeServiceBase implements DecodeService {
         float ratio = 1f * vuPage.getWidth() / width;
         int height = (int) (vuPage.getHeight() / ratio);
         Bitmap thumb = vuPage.renderBitmap(
-                new Rect(0, 0, width, height),
+                new Rect(0, 0, vuPage.getWidth(), vuPage.getHeight()),
                 width,
                 height,
                 new RectF(0, 0, 1, 1),
@@ -596,18 +596,15 @@ public class DecodeServiceBase implements DecodeService {
     }
 
     public int getEffectivePagesHeight(int index, boolean crop) {
-        //final CodecPage page = getPage(0);
         final APage page = aPageList.get(index);
         return getScaledHeight(page, calculateScale(page, crop), crop);
     }
 
     public int getPageWidth(int pageIndex, boolean crop) {
-        //return getPage(pageIndex).getWidth();
         return (int) aPageList.get(pageIndex).getWidth(crop);
     }
 
     public int getPageHeight(int pageIndex, boolean crop) {
-        //return getPage(pageIndex).getHeight();
         return (int) aPageList.get(pageIndex).getHeight(crop);
     }
 

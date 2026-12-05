@@ -58,14 +58,16 @@ public class Page {
     private Paint selectionPaint;
 
     // LOD 分块：同一时刻只保留一个层级的可见 tile，不再递归分裂
-    private static final int MAX_TILE_AXIS = 64;
+    // 单块最大像素边长，避免超宽/超大页产生巨图导致 OOM
+    private static final int TILE_MAX_PX = 1536;
     private final HashMap<Long, PageTreeNode> tileMap = new HashMap<>();
     private final List<PageTreeNode> visibleTiles = new ArrayList<>();
     // 层级切换时的旧层级过渡图，新层级就绪后释放
     private final List<PageTreeNode> fallbackTiles = new ArrayList<>();
     private int lodCols = 1;
     private int lodRows = 1;
-    private int lodLevel = Integer.MIN_VALUE;
+    private int lodLevel;
+    private int lodZoomBucket = Integer.MIN_VALUE;
 
     Page(DocumentView documentView, int index, boolean crop, ColorFilter filter) {
         this.documentView = documentView;
@@ -109,18 +111,9 @@ public class Page {
         //canvas.drawRect(bounds, fillPaint);
         Bitmap thumb = getBitmap();
         if (thumb != null && !thumb.isRecycled()) {
-            //Matrix matrix = new Matrix();
-            //matrix.postTranslate(bounds.left, bounds.top);
-            //matrix.postScale(bounds.width()/thumb.getWidth(), bounds.height()/thumb.getHeight());
-            //canvas.drawBitmap(thumb, matrix, null);
             Rect src = new Rect(0, 0, thumb.getWidth(), thumb.getHeight());
             Rect dst = new Rect((int) bounds.left, (int) bounds.top, (int) bounds.right, (int) bounds.bottom);
             canvas.drawBitmap(thumb, src, dst, fillPaint);
-
-            //String text = String.format("Page%s,%s-%s,%s-%s,%s-%s, w-h:%s-%s",
-            //        (index + 1), src.width(), src.height(),
-            //        dst.left, dst.top, dst.right, bounds.bottom, dst.width(), dst.height());
-            //canvas.drawText(text, bounds.centerX(), bounds.centerY(), textPaint);
         } else {
             canvas.drawText("Page:" + (index + 1), bounds.centerX(), bounds.centerY(), textPaint);
         }
@@ -444,23 +437,20 @@ public class Page {
     /**
      * 根据当前缩放选择 LOD 层级，只为可见区域创建 tile。
      *
-     * 层级按“tile 目标像素约等于一屏”计算：适配缩放时通常整页一块，
-     * 放大后自动拆成若干屏大小的块；同一时刻只保留一个层级。
+     * 层级按“单块最大边长 TILE_MAX_PX”计算，保证每块尺寸都在可控范围内，
+     * 避免超宽/超大页一次性分配巨图；同一时刻只保留一个层级。
      */
     private void updateLodTiles() {
         if (bounds == null || bounds.width() <= 0f || bounds.height() <= 0f) {
             return;
         }
 
-        int targetWidth = Math.max(1, documentView.getWidth());
-        int targetHeight = Math.max(1, documentView.getHeight());
-        int cols = Math.max(1, (int) Math.ceil(bounds.width() / targetWidth));
-        int rows = Math.max(1, (int) Math.ceil(bounds.height() / targetHeight));
-        cols = Math.min(cols, MAX_TILE_AXIS);
-        rows = Math.min(rows, MAX_TILE_AXIS);
-        int level = getZoomBucket() * 1000000 + cols * 1000 + rows;
+        // 按最大边长切块，保证单块不超过 TILE_MAX_PX；可见区域外的块不会创建
+        int cols = Math.max(1, (int) Math.ceil(bounds.width() / (float) TILE_MAX_PX));
+        int rows = Math.max(1, (int) Math.ceil(bounds.height() / (float) TILE_MAX_PX));
+        int zoomBucket = getZoomBucket();
 
-        if (level != lodLevel) {
+        if (zoomBucket != lodZoomBucket || cols != lodCols || rows != lodRows) {
             //旧层级的已解码 tile 先作为过渡层，新层级全部就绪后再释放
             releaseFallbackTiles();
             Iterator<Map.Entry<Long, PageTreeNode>> oldIterator = tileMap.entrySet().iterator();
@@ -477,7 +467,10 @@ public class Page {
             visibleTiles.clear();
             lodCols = cols;
             lodRows = rows;
-            lodLevel = level;
+            lodZoomBucket = zoomBucket;
+            lodLevel = (cols << 16) ^ (rows & 0xffff);
+            //网格变化时先请求一次重绘，保证旧图/缩略图能继续显示
+            documentView.postInvalidateNode(bounds);
         }
 
         RectF view = documentView.getViewRectForPage();
@@ -581,7 +574,8 @@ public class Page {
         releaseFallbackTiles();
         lodCols = 1;
         lodRows = 1;
-        lodLevel = Integer.MIN_VALUE;
+        lodLevel = 0;
+        lodZoomBucket = Integer.MIN_VALUE;
     }
 
     private void drawPageLinks(Canvas canvas) {

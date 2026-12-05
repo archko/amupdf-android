@@ -119,43 +119,32 @@ public class AlbumPage implements CodecPage {
             decodeBound();
         }
 
-        //缩略图
-        if (pageSliceBounds.width() == 1.0f) {
+        //pageSliceBounds=1.0 是缩略图/整页:固定用 MAX_WIDTH 做上限,不按原图或请求尺寸放大,
+        //否则超长图(如3000x100000)会被解成一张很高的大图导致OOM
+        if (pageSliceBounds.width() == 1.0f && pageSliceBounds.height() == 1.0f) {
+            int sample = 1;
+            while (pageWidth / sample > MAX_WIDTH || pageHeight / sample > MAX_WIDTH) {
+                sample *= 2;
+            }
             BitmapFactory.Options options = new BitmapFactory.Options();
-            int widthRatio = 2;
-            int tWidth = pageWidth;
-            while (tWidth > MAX_WIDTH) {
-                tWidth = pageWidth / widthRatio;
-                widthRatio *= 2;
-            }
-            int heightRatio = 2;
-            int tHeight = pageWidth;
-            while (tHeight > MAX_WIDTH) {
-                tHeight = pageHeight / heightRatio;
-                heightRatio *= 2;
-            }
-            //final int heightRatio = Math.round((float) pageHeight / (float) height);
-            //final int widthRatio = Math.round((float) pageWidth / (float) width);
-            // 选择宽和高中最小的比率作为inSampleSize的值，这样可以保证最终图片的宽和高
-            // 一定都会大于等于目标的宽和高。
-            options.inSampleSize = Math.max(heightRatio, widthRatio);
+            options.inSampleSize = sample;
             Bitmap bitmap = BitmapFactory.decodeFile(path, options);
-            Log.d("TAG", String.format("page:%s, %s-%s, h-w.ratio:%s-%s, w-h:%s-%s, sample:%s",
-                    pageHandle, pageWidth, pageHeight, heightRatio, widthRatio, width, height, options.inSampleSize));
+            Log.d("TAG", String.format("page:%s, page.w-h:%s-%s, sample:%s, out:%s-%s",
+                    pageHandle, pageWidth, pageHeight, sample,
+                    bitmap != null ? bitmap.getWidth() : -1, bitmap != null ? bitmap.getHeight() : -1));
             return bitmap;
         } else {
-            int pageW = Math.round(width / scale);
-            int pageH = Math.round(height / scale);
-
+            //按slice边界取区域,相邻块共用同一条边界,避免长图拼接出现1px缝隙
             int patchX = Math.round(pageSliceBounds.left * pageWidth);
             int patchY = Math.round(pageSliceBounds.top * pageHeight);
+            int endX = Math.round(pageSliceBounds.right * pageWidth);
+            int endY = Math.round(pageSliceBounds.bottom * pageHeight);
 
             // 确保区域不超出边界
             patchX = Math.max(0, Math.min(patchX, pageWidth));
             patchY = Math.max(0, Math.min(patchY, pageHeight));
-
-            int endX = Math.min(patchX + pageW, pageWidth);
-            int endY = Math.min(patchY + pageH, pageHeight);
+            endX = Math.max(patchX + 1, Math.min(endX, pageWidth));
+            endY = Math.max(patchY + 1, Math.min(endY, pageHeight));
 
             BitmapFactory.Options options = new BitmapFactory.Options();
             Rect rect = new Rect(patchX, patchY, endX, endY);
@@ -192,10 +181,10 @@ public class AlbumPage implements CodecPage {
                 bitmap = decoder.decodeRegion(rect, options);
             } catch (Exception e) {
                 Log.d("TAG", String.format("错误:%s, w-h:%s-%s, 区域:w-h:%s-%s, region.w-h:%s-%s, patch:%s-%s, sample:%s, %s, rect:%s, %s",
-                        pageHandle, pageWidth, pageHeight, pageW, pageH, width, height, patchX, patchY, options.inSampleSize, pageSliceBounds, rect, path));
+                        pageHandle, pageWidth, pageHeight, rect.width(), rect.height(), width, height, patchX, patchY, options.inSampleSize, pageSliceBounds, rect, path));
 
                 Log.e("TAG", String.format("decode.error:%s", e));
-                bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.RGB_565);
+                bitmap = Bitmap.createBitmap(Math.max(1, width), Math.max(1, height), Bitmap.Config.RGB_565);
             }
             return bitmap;
         }
@@ -208,51 +197,67 @@ public class AlbumPage implements CodecPage {
             decodeBound();
         }
 
-        //缩略图
-        if (pageSliceBounds.width() == 1.0f) {
-            Bitmap bitmap = tiffLoader.decodeRegionToBitmap(
-                    0,
-                    0,
-                    pageWidth,
-                    pageHeight,
-                    scale
-            );
-            Log.d("TAG", String.format("page:%s, page.w-h:%s-%s, scale:%s, w-h:%s-%s",
-                    pageHandle, pageWidth, pageHeight, scale, width, height));
-            return bitmap;
-        } else {
-            int pageW = (int) (width / scale);
-            int pageH = (int) (height / scale);
-            int patchX = Math.round(pageSliceBounds.left * pageWidth);
-            int patchY = Math.round(pageSliceBounds.top * pageHeight);
-
-            // 确保区域不超出边界
-            //patchX = Math.max(0, Math.min(patchX, pageWidth));
-            //patchY = Math.max(0, Math.min(patchY, pageHeight));
-
-            int bitmapWidth = (int) (pageW * scale);
-            int bitmapHeight = (int) (pageH * scale);
-
-            Log.d("TAG", String.format("tiff.decode:%s, 原始w-h:%s-%s, :%s-%s, region.w-h:%s-%s, fixed:%s-%s, patch:%s-%s, scale:%s, %s",
-                    pageHandle, pageWidth, pageHeight, pageW, pageH, width, height, bitmapWidth, bitmapHeight, patchX, patchY, scale, pageSliceBounds));
-            Bitmap bitmap = null;
-            try {
-                bitmap = tiffLoader.decodeRegionToBitmap(
-                        patchX,
-                        patchY,
-                        pageW,
-                        pageH,
-                        scale
-                );
-            } catch (Exception e) {
-                Log.d("TAG", String.format("tiff错误:%s, w-h:%s-%s, region.w-h:%s-%s, patch:%s-%s, %s",
-                        pageHandle, pageWidth, pageHeight, width, height, patchX, patchY, pageSliceBounds));
-
-                Log.e("TAG", String.format("decode.tiff.error:%s", e));
-                bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565);
-            }
-            return bitmap;
+        //cropBound是原始坐标下的有效区域,scale也是按裁剪后的尺寸算的,
+        //区域必须用cropBound做基准,否则 区域*scale 会被放大(整页pageWidth/裁剪宽)而造成巨图OOM
+        int srcLeft = 0;
+        int srcTop = 0;
+        int srcWidth = pageWidth;
+        int srcHeight = pageHeight;
+        if (cropBound != null && cropBound.width() > 0 && cropBound.height() > 0) {
+            srcLeft = cropBound.left;
+            srcTop = cropBound.top;
+            srcWidth = cropBound.width();
+            srcHeight = cropBound.height();
         }
+
+        //按slice边界取区域,相邻块共用同一条边界,避免长图拼接出现1px缝隙
+        int patchX = srcLeft + Math.round(pageSliceBounds.left * srcWidth);
+        int patchY = srcTop + Math.round(pageSliceBounds.top * srcHeight);
+        int endX = srcLeft + Math.round(pageSliceBounds.right * srcWidth);
+        int endY = srcTop + Math.round(pageSliceBounds.bottom * srcHeight);
+        int pageW = Math.max(1, endX - patchX);
+        int pageH = Math.max(1, endY - patchY);
+
+        //以调用方请求的 width/height 作为输出上界,scale 不一致时也不会解出超过目标尺寸的巨图
+        float decodeScale = scale;
+        if (decodeScale > 0f) {
+            float maxScaleW = Math.max(1, width) / (float) pageW;
+            float maxScaleH = Math.max(1, height) / (float) pageH;
+            decodeScale = Math.min(decodeScale, Math.min(maxScaleW, maxScaleH));
+        }
+        if (decodeScale <= 0f) {
+            decodeScale = 1f;
+        }
+
+        //pageSliceBounds=1.0 是缩略图/整页:输出宽高都不能超过 MAX_WIDTH,避免超长图解成巨图
+        if (pageSliceBounds.width() == 1.0f && pageSliceBounds.height() == 1.0f) {
+            float capScale = Math.min(MAX_WIDTH / (float) pageW, MAX_WIDTH / (float) pageH);
+            decodeScale = Math.min(decodeScale, capScale);
+        }
+
+        int bitmapWidth = Math.max(1, Math.round(pageW * decodeScale));
+        int bitmapHeight = Math.max(1, Math.round(pageH * decodeScale));
+
+        Log.d("TAG", String.format("tiff.decode:%s, page.w-h:%s-%s, crop:%s, region.w-h:%s-%s, out.w-h:%s-%s, req:%s-%s, scale:%s, decodeScale:%s, %s",
+                pageHandle, pageWidth, pageHeight, cropBound, pageW, pageH, bitmapWidth, bitmapHeight,
+                width, height, scale, decodeScale, pageSliceBounds));
+        Bitmap bitmap = null;
+        try {
+            bitmap = tiffLoader.decodeRegionToBitmap(
+                    patchX,
+                    patchY,
+                    pageW,
+                    pageH,
+                    decodeScale
+            );
+        } catch (Exception e) {
+            Log.d("TAG", String.format("tiff错误:%s, w-h:%s-%s, region.w-h:%s-%s, patch:%s-%s, %s",
+                    pageHandle, pageWidth, pageHeight, width, height, patchX, patchY, pageSliceBounds));
+
+            Log.e("TAG", String.format("decode.tiff.error:%s", e));
+            bitmap = Bitmap.createBitmap(Math.max(1, width), Math.max(1, height), Bitmap.Config.RGB_565);
+        }
+        return bitmap;
     }
 
     private int calculateInSampleSizeForRegion(
@@ -262,15 +267,16 @@ public class AlbumPage implements CodecPage {
     ) {
         int regionWidth = region.width();
         int regionHeight = region.height();
+        //请求尺寸为0时(布局未完成)会导致死循环,这里兜底
+        reqWidth = Math.max(1, reqWidth);
+        reqHeight = Math.max(1, reqHeight);
+        if (regionWidth <= 0 || regionHeight <= 0) {
+            return 1;
+        }
         var inSampleSize = 1;
-
-        if (regionHeight > reqHeight || regionWidth > reqWidth) {
-            int halfHeight = regionHeight / 2;
-            int halfWidth = regionWidth / 2;
-
-            while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
-                inSampleSize *= 2;
-            }
+        //按请求尺寸做上界:解码结果两个方向都不能超过请求尺寸,否则长/宽比很大的区域会解出巨图OOM
+        while ((regionWidth / inSampleSize) > reqWidth || (regionHeight / inSampleSize) > reqHeight) {
+            inSampleSize *= 2;
         }
 
         return inSampleSize;
@@ -309,5 +315,4 @@ public class AlbumPage implements CodecPage {
         recycle();
         super.finalize();
     }
-
 }
