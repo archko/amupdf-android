@@ -18,6 +18,8 @@ import cn.archko.pdf.core.common.IntentFile;
 import cn.archko.pdf.core.common.ParseTextMain;
 import cn.archko.pdf.core.decode.MupdfDocument;
 import cn.archko.pdf.core.entity.ReflowBean;
+import cn.archko.pdf.core.entity.ReflowStyle;
+import cn.archko.pdf.core.utils.FontCSSGenerator;
 import cn.archko.pdf.core.utils.Utils;
 
 public class PdfDocument implements CodecDocument {
@@ -47,9 +49,13 @@ public class PdfDocument implements CodecDocument {
         try {
             core = Document.openDocument(fname);
             if (IntentFile.INSTANCE.isReflowable(fname)) {
+                ReflowStyle style = FontCSSGenerator.INSTANCE.getReflowStyle();
+                core.style(true, FontCSSGenerator.INSTANCE.generateReflowCSS(style));
                 int w = Utils.getScreenWidthPixelWithOrientation(App.Companion.getInstance());
                 int h = Utils.getScreenHeightPixelWithOrientation(App.Companion.getInstance());
-                core.layout(w, h, 32);
+                float fontSize = style.getFontSize() > 0f
+                        ? style.getFontSize() : FontCSSGenerator.INSTANCE.getDefFontSize();
+                core.layout(w, h, fontSize);
             }
             pdfDocument.setDocument(core);
         } catch (Exception e) {
