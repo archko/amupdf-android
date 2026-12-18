@@ -16,7 +16,7 @@ public interface CodecPage {
     int getHeight();
 
     //Bitmap renderBitmap(int width, int height, RectF pageSliceBounds);
-    Bitmap renderBitmap(Rect cropBound, int width, int height, RectF pageSliceBounds, float scale);
+    Bitmap renderBitmap(Rect cropBound, int width, int height, RectF pageSliceBounds, float scale, boolean isTile);
 
     void recycle();
 

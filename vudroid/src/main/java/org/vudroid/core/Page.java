@@ -44,6 +44,17 @@ public class Page {
     private final Paint searchPaint = searchPaint();
     private RectF speakingRect = new RectF();
     private final Paint speakingPaint = speakingPaint();
+    private final Paint annotationPaint = new Paint();
+    private final Path annotationDrawPath = new Path();
+    private final Matrix regionMatrix = new Matrix();
+    private final Matrix targetMatrix = new Matrix();
+    private final PointF pointScratch = new PointF();
+    private final PointF pointScratch2 = new PointF();
+    private final Rect thumbSrcRect = new Rect();
+    private final Rect thumbDstRect = new Rect();
+    private List<RectF> linkRects;
+    private List<Hyperlink> linkRectsSource;
+    private RectF linkRectsBounds;
     private boolean decodingNow;
     private Bitmap bitmap;
     private SoftReference<Bitmap> bitmapWeakReference;
@@ -108,17 +119,20 @@ public class Page {
         if (!isVisible()) {
             return;
         }
-        //canvas.drawRect(bounds, fillPaint);
-        Bitmap thumb = getBitmap();
-        if (thumb != null && !thumb.isRecycled()) {
-            Rect src = new Rect(0, 0, thumb.getWidth(), thumb.getHeight());
-            Rect dst = new Rect((int) bounds.left, (int) bounds.top, (int) bounds.right, (int) bounds.bottom);
-            canvas.drawBitmap(thumb, src, dst, fillPaint);
-        } else {
-            canvas.drawText("Page:" + (index + 1), bounds.centerX(), bounds.centerY(), textPaint);
+        boolean tilesReady = allVisibleTilesReady();
+        if (!tilesReady) {
+            //canvas.drawRect(bounds, fillPaint);
+            Bitmap thumb = getBitmap();
+            if (thumb != null && !thumb.isRecycled()) {
+                thumbSrcRect.set(0, 0, thumb.getWidth(), thumb.getHeight());
+                thumbDstRect.set((int) bounds.left, (int) bounds.top, (int) bounds.right, (int) bounds.bottom);
+                canvas.drawBitmap(thumb, thumbSrcRect, thumbDstRect, fillPaint);
+            } else {
+                canvas.drawText("Page:" + (index + 1), bounds.centerX(), bounds.centerY(), textPaint);
+            }
         }
 
-        drawTiles(canvas);
+        drawTiles(canvas, tilesReady);
         //canvas.drawLine(bounds.left, bounds.top, bounds.right, bounds.top, strokePaint);
         canvas.drawLine(bounds.left, bounds.bottom, bounds.right / 5, bounds.bottom, strokePaint);
         drawPageLinks(canvas);
@@ -129,8 +143,7 @@ public class Page {
     }
 
     protected String getKey() {
-        return String.format("page:%s-%s-%s-%s", index, crop,
-                documentView.getCacheGeneration(), documentView.decodeService);
+        return "page:" + index + "-" + crop + "-" + documentView.getCacheGeneration() + "-" + documentView.decodeService;
     }
 
     private Paint strokePaint() {
@@ -528,8 +541,8 @@ public class Page {
         }
     }
 
-    private void drawTiles(Canvas canvas) {
-        if (!allVisibleTilesReady()) {
+    private void drawTiles(Canvas canvas, boolean tilesReady) {
+        if (!tilesReady) {
             for (PageTreeNode tile : fallbackTiles) {
                 tile.draw(canvas);
             }
@@ -582,14 +595,25 @@ public class Page {
         if (null == links || links.isEmpty()) {
             return;
         }
+        if (linkRects == null || linkRectsSource != links || linkRectsBounds != bounds) {
+            linkRectsSource = links;
+            linkRectsBounds = bounds;
+            linkRects = new ArrayList<>(links.size());
+            for (final Hyperlink link : links) {
+                linkRects.add(getLinkSourceRect(bounds, link));
+            }
+        }
 
-        for (final Hyperlink link : links) {
-            final RectF rect = getLinkSourceRect(bounds, link);
+        int pageColor = documentView.getContext().getResources().getColor(R.color.link_page);
+        int uriColor = documentView.getContext().getResources().getColor(R.color.link_uri);
+        for (int i = 0; i < links.size(); i++) {
+            final Hyperlink link = links.get(i);
+            final RectF rect = linkRects.get(i);
             if (rect != null) {
                 if (link.getLinkType() == Hyperlink.LINKTYPE_PAGE) {
-                    linkPaint.setColor(documentView.getContext().getResources().getColor(R.color.link_page));
+                    linkPaint.setColor(pageColor);
                 } else {
-                    linkPaint.setColor(documentView.getContext().getResources().getColor(R.color.link_uri));
+                    linkPaint.setColor(uriColor);
                 }
                 canvas.drawRect(rect, linkPaint);
             }
@@ -612,12 +636,11 @@ public class Page {
     }
 
     public RectF getTargetRect(final RectF pageBounds, final RectF normalizedRect) {
-        final Matrix tmpMatrix = new Matrix();
-
-        tmpMatrix.postTranslate(pageBounds.left, pageBounds.top);
+        targetMatrix.reset();
+        targetMatrix.postTranslate(pageBounds.left, pageBounds.top);
 
         final RectF targetRectF = new RectF();
-        tmpMatrix.mapRect(targetRectF, normalizedRect);
+        targetMatrix.mapRect(targetRectF, normalizedRect);
 
         //MathUtils.floor(targetRectF);
 
@@ -632,7 +655,6 @@ public class Page {
     }
 
     public RectF getPageRegion(final RectF pageBounds, final RectF sourceRect) {
-        final Matrix m = new Matrix();
         float scale = documentView.calculateScale(this);
 
         if (crop) {
@@ -642,8 +664,9 @@ public class Page {
             }
         }
 
-        m.postScale(scale, scale);
-        m.mapRect(sourceRect);
+        regionMatrix.reset();
+        regionMatrix.postScale(scale, scale);
+        regionMatrix.mapRect(sourceRect);
 
         return getTargetRect(pageBounds, sourceRect);
     }
@@ -683,14 +706,12 @@ public class Page {
         }
 
         // 创建画笔
-        Paint paint = new Paint();
-        int color = config.getColor();
-        paint.setColor(color);
-        paint.setStrokeWidth(config.getStrokeWidth());
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setAntiAlias(true);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeJoin(Paint.Join.ROUND);
+        annotationPaint.setColor(config.getColor());
+        annotationPaint.setStrokeWidth(config.getStrokeWidth());
+        annotationPaint.setStyle(Paint.Style.STROKE);
+        annotationPaint.setAntiAlias(true);
+        annotationPaint.setStrokeCap(Paint.Cap.ROUND);
+        annotationPaint.setStrokeJoin(Paint.Join.ROUND);
 
         // 获取缩放因子
         float scale = documentView.calculateScale(this);
@@ -702,23 +723,23 @@ public class Page {
             Offset startPoint = points.get(0);
             Offset endPoint = points.get(1);
 
-            PointF startScreen = convertRelativeToScreen(startPoint.getX(), startPoint.getY(), scale);
-            PointF endScreen = convertRelativeToScreen(endPoint.getX(), endPoint.getY(), scale);
+            PointF startScreen = convertRelativeToScreen(startPoint.getX(), startPoint.getY(), scale, pointScratch);
+            PointF endScreen = convertRelativeToScreen(endPoint.getX(), endPoint.getY(), scale, pointScratch2);
 
-            canvas.drawLine(startScreen.x, startScreen.y, endScreen.x, endScreen.y, paint);
+            canvas.drawLine(startScreen.x, startScreen.y, endScreen.x, endScreen.y, annotationPaint);
         } else {
             // 曲线绘制（默认）
-            Path path = new Path();
+            annotationDrawPath.reset();
 
-            PointF firstScreen = convertRelativeToScreen(points.get(0).getX(), points.get(0).getY(), scale);
-            path.moveTo(firstScreen.x, firstScreen.y);
+            PointF firstScreen = convertRelativeToScreen(points.get(0).getX(), points.get(0).getY(), scale, pointScratch);
+            annotationDrawPath.moveTo(firstScreen.x, firstScreen.y);
 
             for (int i = 1; i < points.size(); i++) {
-                PointF screen = convertRelativeToScreen(points.get(i).getX(), points.get(i).getY(), scale);
-                path.lineTo(screen.x, screen.y);
+                PointF screen = convertRelativeToScreen(points.get(i).getX(), points.get(i).getY(), scale, pointScratch);
+                annotationDrawPath.lineTo(screen.x, screen.y);
             }
 
-            canvas.drawPath(path, paint);
+            canvas.drawPath(annotationDrawPath, annotationPaint);
         }
     }
 
@@ -727,10 +748,15 @@ public class Page {
      * 在 Page.draw() 中调用，返回相对于 pageBounds 的坐标（不包含滚动偏移）
      */
     private PointF convertRelativeToScreen(float relativeX, float relativeY, float scale) {
+        return convertRelativeToScreen(relativeX, relativeY, scale, new PointF());
+    }
+
+    private PointF convertRelativeToScreen(float relativeX, float relativeY, float scale, PointF out) {
         // 获取原始页面尺寸
         APage vuPage = documentView.decodeService.getAPage(index);
         if (vuPage == null) {
-            return new PointF(0, 0);
+            out.set(0, 0);
+            return out;
         }
 
         // 将相对坐标转换为页面原始坐标
@@ -755,7 +781,8 @@ public class Page {
         float resultX = scaledX + bounds.left;
         float resultY = scaledY + bounds.top;
 
-        return new PointF(resultX, resultY);
+        out.set(resultX, resultY);
+        return out;
     }
 
     public void setSelectionRects(List<RectF> rects) {

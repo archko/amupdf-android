@@ -114,7 +114,7 @@ public class PdfPage implements CodecPage {
      * @param scale           缩放级别
      * @return 位图
      */
-    public Bitmap renderBitmap(Rect cropBound, int width, int height, RectF pageSliceBounds, float scale) {
+    public Bitmap renderBitmap(Rect cropBound, int width, int height, RectF pageSliceBounds, float scale, boolean isTile) {
         //Matrix matrix=new Matrix();
         //matrix.postScale(width/getWidth(), -height/getHeight());
         //matrix.postTranslate(0, height);

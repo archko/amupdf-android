@@ -35,6 +35,7 @@ public class PageTreeNode {
     private final DocumentView documentView;
     private Rect targetRect;
     private RectF targetRectF;
+    private final Rect bitmapSrcRect = new Rect();
     private ColorFilter filter;
 
     private Paint bmPaint() {
@@ -87,7 +88,8 @@ public class PageTreeNode {
         }
         Bitmap bmp = getBitmap();
         if (bmp != null && !bmp.isRecycled()) {
-            canvas.drawBitmap(bmp, new Rect(0, 0, bmp.getWidth(), bmp.getHeight()), getTargetRect(), bitmapPaint);
+            bitmapSrcRect.set(0, 0, bmp.getWidth(), bmp.getHeight());
+            canvas.drawBitmap(bmp, bitmapSrcRect, getTargetRect(), bitmapPaint);
         }
     }
 
@@ -155,10 +157,12 @@ public class PageTreeNode {
     }
 
     private String getCacheKey() {
-        return String.format("node:%s-%s-gen:%s-zoom:%s-level:%s-%s-%s-%s-%s",
-                page.index, System.identityHashCode(documentView.decodeService),
-                documentView.getCacheGeneration(), getZoomBucket(), treeNodeDepthLevel,
-                pageSliceBounds.left, pageSliceBounds.top, pageSliceBounds.right, pageSliceBounds.bottom);
+        return "node:" + page.index + "-" + System.identityHashCode(documentView.decodeService)
+                + "-gen:" + documentView.getCacheGeneration()
+                + "-zoom:" + getZoomBucket()
+                + "-level:" + treeNodeDepthLevel
+                + "-" + pageSliceBounds.left + "-" + pageSliceBounds.top
+                + "-" + pageSliceBounds.right + "-" + pageSliceBounds.bottom;
     }
 
     private void restoreBitmapReference() {

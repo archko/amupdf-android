@@ -104,15 +104,15 @@ public class AlbumPage implements CodecPage {
      * @param scale           缩放级别
      * @return 位图
      */
-    public Bitmap renderBitmap(Rect cropBound, int width, int height, RectF pageSliceBounds, float scale) {
+    public Bitmap renderBitmap(Rect cropBound, int width, int height, RectF pageSliceBounds, float scale, boolean isTile) {
         if (!isTiff) {
-            return renderImageBitmap(cropBound, width, height, pageSliceBounds, scale);
+            return renderImageBitmap(cropBound, width, height, pageSliceBounds, scale, isTile);
         } else {
-            return renderTifBitmap(cropBound, width, height, pageSliceBounds, scale);
+            return renderTifBitmap(cropBound, width, height, pageSliceBounds, scale, isTile);
         }
     }
 
-    public Bitmap renderImageBitmap(Rect cropBound, int width, int height, RectF pageSliceBounds, float scale) {
+    public Bitmap renderImageBitmap(Rect cropBound, int width, int height, RectF pageSliceBounds, float scale, boolean isTile) {
         loadPage(0);
 
         if (pageHeight == 0 || pageWidth == 0) {
@@ -121,7 +121,7 @@ public class AlbumPage implements CodecPage {
 
         //pageSliceBounds=1.0 是缩略图/整页:固定用 MAX_WIDTH 做上限,不按原图或请求尺寸放大,
         //否则超长图(如3000x100000)会被解成一张很高的大图导致OOM
-        if (pageSliceBounds.width() == 1.0f && pageSliceBounds.height() == 1.0f) {
+        if (!isTile) {
             int sample = 1;
             while (pageWidth / sample > MAX_WIDTH || pageHeight / sample > MAX_WIDTH) {
                 sample *= 2;
@@ -190,7 +190,7 @@ public class AlbumPage implements CodecPage {
         }
     }
 
-    public Bitmap renderTifBitmap(Rect cropBound, int width, int height, RectF pageSliceBounds, float scale) {
+    public Bitmap renderTifBitmap(Rect cropBound, int width, int height, RectF pageSliceBounds, float scale, boolean isTile) {
         loadPage(0);
 
         if (pageHeight == 0 || pageWidth == 0) {
@@ -230,7 +230,7 @@ public class AlbumPage implements CodecPage {
         }
 
         //pageSliceBounds=1.0 是缩略图/整页:输出宽高都不能超过 MAX_WIDTH,避免超长图解成巨图
-        if (pageSliceBounds.width() == 1.0f && pageSliceBounds.height() == 1.0f) {
+        if (!isTile) {
             float capScale = Math.min(MAX_WIDTH / (float) pageW, MAX_WIDTH / (float) pageH);
             decodeScale = Math.min(decodeScale, capScale);
         }

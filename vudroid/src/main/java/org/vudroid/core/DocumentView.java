@@ -92,6 +92,10 @@ public class DocumentView extends View implements ZoomListener {
     private Page drawingPage = null;
     private final List<PointF> drawingPoints = new ArrayList<>();
     private Paint drawingPaint;
+    private Paint selectionRectPaint;
+    private final Path drawPath = new Path();
+    private final PointF drawPoint = new PointF();
+    private final PointF drawPoint2 = new PointF();
     private PathConfig pathConfig = new PathConfig();
 
     private final GestureDetector mGestureDetector;
@@ -224,8 +228,6 @@ public class DocumentView extends View implements ZoomListener {
         initMultiTouchZoomIfAvailable(zoomModel);
         mGestureDetector = new GestureDetector(context, new MySimpleOnGestureListener());
         this.docViewListener = docViewListener;
-
-        setLayerType(View.LAYER_TYPE_HARDWARE, null);
     }
 
     private void initMultiTouchZoomIfAvailable(ZoomModel zoomModel) {
@@ -1385,22 +1387,24 @@ public class DocumentView extends View implements ZoomListener {
     }
 
     private void drawSelectionRect(Canvas canvas) {
-        Paint paint = new Paint();
-        paint.setColor(Color.argb(100, 0, 120, 215)); // 半透明蓝色
-        paint.setStyle(Paint.Style.FILL);
+        if (selectionRectPaint == null) {
+            selectionRectPaint = new Paint();
+        }
+        selectionRectPaint.setColor(Color.argb(100, 0, 120, 215)); // 半透明蓝色
+        selectionRectPaint.setStyle(Paint.Style.FILL);
 
         float left = Math.min(selectionStartX, selectionEndX);
         float top = Math.min(selectionStartY, selectionEndY);
         float right = Math.max(selectionStartX, selectionEndX);
         float bottom = Math.max(selectionStartY, selectionEndY);
 
-        canvas.drawRect(left, top, right, bottom, paint);
+        canvas.drawRect(left, top, right, bottom, selectionRectPaint);
 
         // 绘制边框
-        paint.setColor(Color.rgb(0, 120, 215));
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(2f);
-        canvas.drawRect(left, top, right, bottom, paint);
+        selectionRectPaint.setColor(Color.rgb(0, 120, 215));
+        selectionRectPaint.setStyle(Paint.Style.STROKE);
+        selectionRectPaint.setStrokeWidth(2f);
+        canvas.drawRect(left, top, right, bottom, selectionRectPaint);
     }
 
     private void drawCurrentPath(Canvas canvas) {
@@ -1428,26 +1432,24 @@ public class DocumentView extends View implements ZoomListener {
             }
 
             // 将相对坐标转换为屏幕坐标（考虑缩放和滚动）
-            float startX = convertRelativeToScreen(startPoint.x, startPoint.y, scale).x;
-            float startY = convertRelativeToScreen(startPoint.x, startPoint.y, scale).y;
-            float endX = convertRelativeToScreen(finalEndPoint.x, finalEndPoint.y, scale).x;
-            float endY = convertRelativeToScreen(finalEndPoint.x, finalEndPoint.y, scale).y;
-            //Log.d(TAG, String.format("startX:%s, startY:%s, endX:%s, endY:%s", startX, startY, endX, endY));
+            PointF startScreen = convertRelativeToScreen(startPoint.x, startPoint.y, scale, drawPoint);
+            PointF endScreen = convertRelativeToScreen(finalEndPoint.x, finalEndPoint.y, scale, drawPoint2);
+            //Log.d(TAG, String.format("startX:%s, startY:%s, endX:%s, endY:%s", startScreen.x, startScreen.y, endScreen.x, endScreen.y));
 
-            canvas.drawLine(startX, startY, endX, endY, drawingPaint);
+            canvas.drawLine(startScreen.x, startScreen.y, endScreen.x, endScreen.y, drawingPaint);
         } else if (pathConfig.getDrawType() == DrawType.CURVE) {
             // CURVE模式: 绘制曲线
-            Path path = new Path();
+            drawPath.reset();
 
-            PointF firstScreen = convertRelativeToScreen(drawingPoints.get(0).x, drawingPoints.get(0).y, scale);
-            path.moveTo(firstScreen.x, firstScreen.y);
+            PointF firstScreen = convertRelativeToScreen(drawingPoints.get(0).x, drawingPoints.get(0).y, scale, drawPoint);
+            drawPath.moveTo(firstScreen.x, firstScreen.y);
 
             for (int i = 1; i < drawingPoints.size(); i++) {
-                PointF screen = convertRelativeToScreen(drawingPoints.get(i).x, drawingPoints.get(i).y, scale);
-                path.lineTo(screen.x, screen.y);
+                PointF screen = convertRelativeToScreen(drawingPoints.get(i).x, drawingPoints.get(i).y, scale, drawPoint);
+                drawPath.lineTo(screen.x, screen.y);
             }
 
-            canvas.drawPath(path, drawingPaint);
+            canvas.drawPath(drawPath, drawingPaint);
         }
     }
 
@@ -1457,10 +1459,15 @@ public class DocumentView extends View implements ZoomListener {
      * 在 DocumentView.onDraw 中调用时，返回相对于 pageBounds 的坐标（不包含滚动偏移）
      */
     private PointF convertRelativeToScreen(float relativeX, float relativeY, float scale) {
+        return convertRelativeToScreen(relativeX, relativeY, scale, new PointF());
+    }
+
+    private PointF convertRelativeToScreen(float relativeX, float relativeY, float scale, PointF out) {
         // 获取原始页面尺寸
         APage vuPage = decodeService.getAPage(drawingPage.index);
         if (vuPage == null) {
-            return new PointF(0, 0);
+            out.set(0, 0);
+            return out;
         }
 
         // 将相对坐标转换为页面原始坐标
@@ -1485,7 +1492,8 @@ public class DocumentView extends View implements ZoomListener {
         float resultX = scaledX + drawingPage.bounds.left;
         float resultY = scaledY + drawingPage.bounds.top;
 
-        return new PointF(resultX, resultY);
+        out.set(resultX, resultY);
+        return out;
     }
 
     public void cancelFling() {

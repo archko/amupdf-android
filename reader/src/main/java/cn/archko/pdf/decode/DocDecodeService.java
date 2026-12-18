@@ -217,7 +217,8 @@ public class DocDecodeService {
                 width,
                 height,
                 new RectF(0, 0, 1, 1),
-                1 / ratio);
+                1 / ratio,
+                false);
 
         Rect cropBounds = SmartCropUtils.INSTANCE.detectSmartCropBounds(thumb);
         BitmapPool.getInstance().release(thumb);
@@ -349,7 +350,8 @@ public class DocDecodeService {
                 rect.width(),
                 rect.height(),
                 task.pageSliceBounds,
-                scale);
+                scale,
+                task.node != null);
         if (null != bitmap) {
             BitmapCache.getInstance().addBitmap(task.decodeKey, bitmap);
         }

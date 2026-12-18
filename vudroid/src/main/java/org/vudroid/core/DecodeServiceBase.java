@@ -315,7 +315,8 @@ public class DecodeServiceBase implements DecodeService {
                 width,
                 height,
                 new RectF(0, 0, 1, 1),
-                1 / ratio);
+                1 / ratio,
+                false);
 
         Rect cropBounds = SmartCropUtils.INSTANCE.detectSmartCropBounds(thumb);
         BitmapPool.getInstance().release(thumb);
@@ -410,7 +411,7 @@ public class DecodeServiceBase implements DecodeService {
         Rect rect = getScaledSize(task, aPage, scale, task.crop);
         bitmap = vuPage.renderBitmap(
                 cropBounds,
-                rect.width(), rect.height(), task.pageSliceBounds, scale);
+                rect.width(), rect.height(), task.pageSliceBounds, scale, true);
         //if (null != bitmap) {
         //    BitmapCache.getInstance().addNodeBitmap(task.decodeKey, bitmap);
         //}
@@ -442,7 +443,8 @@ public class DecodeServiceBase implements DecodeService {
                     width,
                     height,
                     new RectF(0, 0, 1, 1),
-                    xs);
+                    xs,
+                    false);
             //PDFUtils.saveBitmapToFile(thumb, new File(Environment.getExternalStorageDirectory().getAbsolutePath() + "/book/" + task.pageNumber + "-" + System.currentTimeMillis() + ".png"));
             if (null != thumb) {
                 BitmapCache.getInstance().addBitmap(task.decodeKey, thumb);
@@ -465,7 +467,7 @@ public class DecodeServiceBase implements DecodeService {
         Rect cropBounds = cropPage(vuPage);
         Bitmap thumb = vuPage.renderBitmap(
                 cropBounds,
-                rect.width(), rect.height(), new RectF(0, 0, 1.0f, 1.0f), scale);
+                rect.width(), rect.height(), new RectF(0, 0, 1.0f, 1.0f), scale, false);
 
         //Log.d(TAG, String.format("decodeThumb:%s, %s-%s-%s", page, scale, cropBounds, rect));
         return thumb;
