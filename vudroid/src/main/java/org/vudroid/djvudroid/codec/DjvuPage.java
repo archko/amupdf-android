@@ -92,7 +92,7 @@ public class DjvuPage implements CodecPage {
      * @param scale           这是view的宽/原始页面*view缩放zoom
      * @return
      */
-    public Bitmap renderBitmap(Rect cropBound, int targetWidth, int targetHeight, RectF pageSliceBounds, float scale) {
+    public Bitmap renderBitmap(Rect cropBound, int targetWidth, int targetHeight, RectF pageSliceBounds, float scale, boolean isTile) {
         // 1. 基于目标尺寸反推原始区域尺寸
         int originalWidth = Math.round(targetWidth / scale);
         int originalHeight = Math.round(targetHeight / scale);

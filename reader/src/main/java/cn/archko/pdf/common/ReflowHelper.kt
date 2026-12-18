@@ -9,16 +9,51 @@ import cn.archko.pdf.core.common.Logcat
 import cn.archko.pdf.core.decode.MupdfDocument
 import cn.archko.pdf.core.utils.BitmapUtils
 import cn.archko.pdf.core.utils.FileUtils
-import cn.archko.pdf.core.utils.SmartCropUtils
 import com.artifex.mupdf.fitz.Matrix
 import com.artifex.mupdf.fitz.android.AndroidDrawDevice
-import com.github.axet.k2pdfopt.K2PdfOpt
+import com.archko.reader.k2pdfopt.K2PdfOpt
 import java.io.File
+import kotlin.math.sqrt
 
 /**
  * @author: archko 2024/8/30 :08:39
  */
 object ReflowHelper {
+
+    const val MAX_REFLOW_PIXELS = 8_000_000f
+    const val MIN_RENDER_DPI = 120f
+    const val MAX_RENDER_DPI = 400f
+
+    @JvmStatic
+    fun renderDpiForPage(pageWidthPts: Float, pageHeightPts: Float): Float {
+        if (pageWidthPts <= 0f || pageHeightPts <= 0f) {
+            return MAX_RENDER_DPI
+        }
+        val areaInches = pageWidthPts / 72f * (pageHeightPts / 72f)
+        if (areaInches <= 0f) {
+            return MAX_RENDER_DPI
+        }
+        val dpi = sqrt(MAX_REFLOW_PIXELS / areaInches)
+        return dpi.coerceIn(MIN_RENDER_DPI, MAX_RENDER_DPI)
+    }
+
+    @JvmStatic
+    fun sourceDpiForBitmap(bitmapWidth: Int, pageWidthPts: Float): Float {
+        if (bitmapWidth <= 0 || pageWidthPts <= 0f) {
+            return 0f
+        }
+        return 72f * bitmapWidth / pageWidthPts
+    }
+
+    @JvmStatic
+    fun getPageWidthPts(mupdfDocument: MupdfDocument?, pageNo: Int): Float {
+        val page = mupdfDocument?.loadPage(pageNo) ?: return 0f
+        return try {
+            page.bounds.x1 - page.bounds.x0
+        } finally {
+            page.destroy()
+        }
+    }
 
     fun loadBitmapByPage(mupdfDocument: MupdfDocument?, viewWidth: Int, pageNo: Int): Bitmap? {
         val start = System.currentTimeMillis()
@@ -65,63 +100,54 @@ object ReflowHelper {
         viewWidth: Int,
         viewHeight: Int,
         densityDpi: Int,
+        sourceDpi: Float,
         dir: String,
         list: MutableList<String>,
     ): Int {
         val start = System.currentTimeMillis()
-        //最终会形成,以viewWidth为基准的竖长图片,dpi=272/2时纸的大小是:9.4 x 10.2
-        //dpi越大,时间越久,
-        //count:2, dpi:272, view.w-h:720-1555, bmp.w-h:2550-2781, cos:640
-        opt.create(viewWidth, viewHeight, densityDpi)
-        opt.load(bitmap)
-        /*BitmapUtils.saveBitmapToFile(
-            bitmap,
-            File("$dir/0.png")
-        )*/
-
-        val count = opt.count
-
-        for (i in 0 until count) {
-            val bmp = opt.renderPage(i)
-            val cropBounds = SmartCropUtils.detectSmartCropBounds(bmp)
-            val nBitmap = Bitmap.createBitmap(
-                bmp,
-                cropBounds.left,
-                cropBounds.top,
-                cropBounds.width(),
-                cropBounds.height()
-            )
-            Log.d(
-                "TAG", String.format(
-                    "index:%s, dpi:%s, view.w-h:%s-%s, bitmap.w-h:%s-%s, cos:%s, nBitmap.w-h:%s-%s, %s",
-                    i,
-                    densityDpi,
-                    viewWidth,
-                    viewHeight,
-                    bitmap.width,
-                    bitmap.height,
-                    (System.currentTimeMillis() - start),
-                    nBitmap.width,
-                    nBitmap.height,
-                    cropBounds
-                )
-            )
-            val path = "$dir/${System.currentTimeMillis()}.jpg"
-            BitmapUtils.saveBitmapToFile(
-                nBitmap,
-                File(path)
-            )
-            list.add(path)
-            BitmapPool.getInstance().release(bmp)
-            BitmapPool.getInstance().release(nBitmap)
+        val devDpi = if (sourceDpi > 1f) {
+            Math.min(densityDpi.toFloat(), sourceDpi).toInt()
+        } else {
+            densityDpi
         }
+        opt.create(viewWidth, viewHeight, devDpi)
+        opt.setSourceDpi(sourceDpi)
+        opt.load(bitmap)
+
+        val bmp = opt.renderPage()
+        if (null == bmp) {
+            Log.d("reflow", "k2pdf.renderPage null")
+            opt.releasePage()
+            BitmapPool.getInstance().release(bitmap)
+            return 0
+        }
+        val path = "$dir/${System.currentTimeMillis()}.jpg"
+        BitmapUtils.saveBitmapToFile(
+            bmp,
+            File(path)
+        )
+        list.add(path)
+        Log.d(
+                "reflow", String.format(
+                "dpi:%s, srcDpi:%s, view.w-h:%s-%s, page.w-h:%s-%s, cos:%s",
+                devDpi,
+                sourceDpi,
+                viewWidth,
+                viewHeight,
+                bmp.width,
+                bmp.height,
+                (System.currentTimeMillis() - start)
+            )
+        )
+        bmp.recycle()
+        opt.releasePage()
         BitmapPool.getInstance().release(bitmap)
-        return count
+        return 1
     }
 
     /**
-     * dpi虽然影响清晰度,但它是在图片大小固定的情况下处理缩放,所以决定性因素还是原图大小
-     * 字体大小对实际的效果影响不大,目前分辨率再大也无法做到kindle的效果,不知道什么原因
+     * koreader 方式: 一张源页重排成一张竖长图, 再按屏幕高度切块返回.
+     * 切块只是显示需要, 不会再重新缩放或分页.
      */
     fun k2pdf2bitmap(
         opt: K2PdfOpt,
@@ -130,58 +156,55 @@ object ReflowHelper {
         viewWidth: Int,
         viewHeight: Int,
         densityDpi: Int,
+        sourceDpi: Float,
+        wordSpacing: Float,
     ): MutableList<Bitmap> {
         val list = mutableListOf<Bitmap>()
-        var start = System.currentTimeMillis()
-        opt.create(viewWidth, viewHeight, densityDpi)
-        opt.fontSize = fontSize //调整字体大小
+        val start = System.currentTimeMillis()
+        val devDpi = if (sourceDpi > 1f) {
+            Math.min(densityDpi.toFloat(), sourceDpi).toInt()
+        } else {
+            densityDpi
+        }
+        opt.create(viewWidth, viewHeight, devDpi)
+        opt.setSourceDpi(sourceDpi)
+        opt.setWordSpacing(wordSpacing)
+        opt.fontSize = fontSize
         opt.load(bitmap)
 
-        val count = opt.count
-
-        for (i in 0 until count) {
-            start = System.currentTimeMillis()
-            val bmp = opt.renderPage(i)
-            Log.d(
-                "reflow", String.format(
-                    "index:%s, dpi:%s, font:%s, view.w-h:%s-%s, bmp.w-h:%s-%s cos:%s",
-                    i, densityDpi, fontSize, viewWidth, viewHeight,
-                    bmp.width, bmp.height,
-                    (System.currentTimeMillis() - start)
-                )
-            )
-            val end = System.currentTimeMillis() - start
-            start = System.currentTimeMillis()
-            //只需要切边上下就够了.
-            val cropBounds = SmartCropUtils.detectSmartCropBounds(bmp)
-            val nBitmap = Bitmap.createBitmap(
-                bmp,
-                cropBounds.left,
-                cropBounds.top,
-                cropBounds.width(),
-                cropBounds.height()
-            )
-            val cropEnd = System.currentTimeMillis() - start
-            Log.d(
-                "reflow",
-                String.format(
-                    "index:%s, dpi:%s, font:%s, view.w-h:%s-%s, bitmap.w-h:%s-%s, cos:%s, cos2:%s, nBitmap.w-h:%s-%s, %s",
-                    i,
-                    densityDpi,
-                    opt.fontSize,
-                    viewWidth,
-                    viewHeight,
-                    bitmap.width,
-                    bitmap.height,
-                    end, cropEnd,
-                    nBitmap.width,
-                    nBitmap.height,
-                    cropBounds
-                )
-            )
-            bmp.recycle()
-            list.add(nBitmap)
+        val pageWidth = opt.pageWidth
+        val pageHeight = opt.pageHeight
+        if (pageWidth <= 0 || pageHeight <= 0) {
+            Log.d("reflow", "reflow failed:$pageWidth-$pageHeight")
+            return list
         }
+        val tileHeight = if (viewHeight > 0) viewHeight else 1024
+        var y = 0
+        while (y < pageHeight) {
+            val height = Math.min(tileHeight, pageHeight - y)
+            val bmp = opt.renderTile(0, y, pageWidth, height)
+            if (null == bmp) {
+                Log.d("reflow", "renderTile null:$y, $pageWidth-$height")
+                break
+            }
+            list.add(bmp)
+            y += height
+        }
+        opt.releasePage()
+        Log.d(
+            "reflow", String.format(
+                "font:%s, dpi:%s, srcDpi:%s, view.w-h:%s-%s, page.w-h:%s-%s, tiles:%s, cos:%s",
+                fontSize,
+                devDpi,
+                sourceDpi,
+                viewWidth,
+                viewHeight,
+                pageWidth,
+                pageHeight,
+                list.size,
+                (System.currentTimeMillis() - start)
+            )
+        )
         return list
     }
 
@@ -202,14 +225,19 @@ object ReflowHelper {
         FileUtils.cleanDir(File(dir))
         val list = mutableListOf<String>()
         for (index in start until end) {
+            val pageWidthPts = getPageWidthPts(mupdfDocument, index)
             val bitmap = loadBitmapByPage(mupdfDocument, pageWidth, index)
             if (null != bitmap) {
+                val sourceDpi = sourceDpiForBitmap(bitmap.width, pageWidthPts).let {
+                    if (it > 1f) it else densityDpi.toFloat()
+                }
                 val result = k2pdf(
                     opt,
                     bitmap,
                     screenWidth,
                     screenHeight,
                     densityDpi,
+                    sourceDpi,
                     dir,
                     list
                 )

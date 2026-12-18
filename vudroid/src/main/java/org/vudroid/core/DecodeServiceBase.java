@@ -145,11 +145,11 @@ public class DecodeServiceBase implements DecodeService {
             String key = (String) msg.obj;
             DecodeTask remove = pageTasks.remove(key);
             if (remove != null) {
-                remove.decodeCallback.decodeComplete(null, true, null);
+                remove.decodeCallback.decodeComplete(null, true, key);
             } else {
                 remove = nodeTasks.remove(key);
                 if (remove != null) {
-                    remove.decodeCallback.decodeComplete(null, false, null);
+                    remove.decodeCallback.decodeComplete(null, false, key);
                 }
             }
         }
@@ -189,7 +189,8 @@ public class DecodeServiceBase implements DecodeService {
 
     public static CodecContext openContext(String path) {
         if (IntentFile.INSTANCE.isEpub(path) || IntentFile.INSTANCE.isMobi(path)
-                || IntentFile.INSTANCE.isDocx(path) || IntentFile.INSTANCE.isAzw(path)) {
+                || IntentFile.INSTANCE.isDocx(path) || IntentFile.INSTANCE.isAzw(path)
+                || IntentFile.INSTANCE.isDoc(path)) {
             return new EpubContext();
         } else if (IntentFile.INSTANCE.isMuPdf(path)) {
             return new PdfContext();
@@ -310,11 +311,12 @@ public class DecodeServiceBase implements DecodeService {
         float ratio = 1f * vuPage.getWidth() / width;
         int height = (int) (vuPage.getHeight() / ratio);
         Bitmap thumb = vuPage.renderBitmap(
-                new Rect(0, 0, width, height),
+                new Rect(0, 0, vuPage.getWidth(), vuPage.getHeight()),
                 width,
                 height,
                 new RectF(0, 0, 1, 1),
-                1 / ratio);
+                1 / ratio,
+                false);
 
         Rect cropBounds = SmartCropUtils.INSTANCE.detectSmartCropBounds(thumb);
         BitmapPool.getInstance().release(thumb);
@@ -409,7 +411,7 @@ public class DecodeServiceBase implements DecodeService {
         Rect rect = getScaledSize(task, aPage, scale, task.crop);
         bitmap = vuPage.renderBitmap(
                 cropBounds,
-                rect.width(), rect.height(), task.pageSliceBounds, scale);
+                rect.width(), rect.height(), task.pageSliceBounds, scale, true);
         //if (null != bitmap) {
         //    BitmapCache.getInstance().addNodeBitmap(task.decodeKey, bitmap);
         //}
@@ -441,7 +443,8 @@ public class DecodeServiceBase implements DecodeService {
                     width,
                     height,
                     new RectF(0, 0, 1, 1),
-                    xs);
+                    xs,
+                    false);
             //PDFUtils.saveBitmapToFile(thumb, new File(Environment.getExternalStorageDirectory().getAbsolutePath() + "/book/" + task.pageNumber + "-" + System.currentTimeMillis() + ".png"));
             if (null != thumb) {
                 BitmapCache.getInstance().addBitmap(task.decodeKey, thumb);
@@ -464,7 +467,7 @@ public class DecodeServiceBase implements DecodeService {
         Rect cropBounds = cropPage(vuPage);
         Bitmap thumb = vuPage.renderBitmap(
                 cropBounds,
-                rect.width(), rect.height(), new RectF(0, 0, 1.0f, 1.0f), scale);
+                rect.width(), rect.height(), new RectF(0, 0, 1.0f, 1.0f), scale, false);
 
         //Log.d(TAG, String.format("decodeThumb:%s, %s-%s-%s", page, scale, cropBounds, rect));
         return thumb;
@@ -595,27 +598,24 @@ public class DecodeServiceBase implements DecodeService {
     }
 
     public int getEffectivePagesHeight(int index, boolean crop) {
-        //final CodecPage page = getPage(0);
         final APage page = aPageList.get(index);
         return getScaledHeight(page, calculateScale(page, crop), crop);
     }
 
     public int getPageWidth(int pageIndex, boolean crop) {
-        //return getPage(pageIndex).getWidth();
         return (int) aPageList.get(pageIndex).getWidth(crop);
     }
 
     public int getPageHeight(int pageIndex, boolean crop) {
-        //return getPage(pageIndex).getHeight();
         return (int) aPageList.get(pageIndex).getHeight(crop);
     }
 
     private void updateImage(final DecodeTask task, Bitmap bitmap) {
-        task.decodeCallback.decodeComplete(bitmap, false, null);
+        task.decodeCallback.decodeComplete(bitmap, false, task.decodeKey);
     }
 
     private void updateThumb(final DecodeTask task, Bitmap bitmap) {
-        task.decodeCallback.decodeComplete(bitmap, true, null);
+        task.decodeCallback.decodeComplete(bitmap, true, task.decodeKey);
     }
 
     private boolean skipInvisible(DecodeTask task, boolean isFullPage) {

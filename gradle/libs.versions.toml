@@ -1,25 +1,24 @@
 [versions]
 androidDesugarJdkLibs = "2.1.5"
 # AGP and tools should be updated together
-androidGradlePlugin = "8.10.1"
-androidTools = "31.10.0"
-androidxActivity = "1.10.1"
+androidGradlePlugin = "9.3.0"
+androidTools = "32.3.0"
+androidxActivity = "1.13.0"
 fragment = "1.8.9"
 androidxAppCompat = "1.7.1"
-androidxCore = "1.17.0"
-androidxLifecycle = "2.9.3"
-coil = "3.3.0"
+androidxCore = "1.18.0"
+androidxLifecycle = "2.10.0"
+coil = "3.6.1"
 # @keep
-compileSdk = "36"
+compileSdk = "37"
 junit = "4.13.2"
-kotlin = "2.1.20"
-kotlinxCoroutines = "1.10.1"
-kotlinxSerializationJson = "1.8.0"
-ksp = "2.1.20-2.0.0"
+kotlin = "2.4.10"
+kotlinxSerializationJson = "1.13.0"
+ksp = "2.3.11"
 mammoth = "1.5.0" #1.7.0依赖问题导致崩溃,1.8.0不崩溃但无法解析,1.5.0有些docx转换失败
 minSdk = "23"
-mmkv = "2.2.4"
-mupdfFitz = "1.26.5"
+mmkv = "2.4.1"
+mupdfFitz = "1.28.1"
 okhttp = "4.12.0"
 crashreport = "4.1.9.3"
 room = "2.8.0"
@@ -27,29 +26,24 @@ room = "2.8.0"
 constraintLayout = "2.2.1"
 umengCommon = "9.6.5"
 umengAsms = "1.8.0"
-flinger = "1.1.1"
-paging = "3.3.2"
-tiff-android = "1.1.5"
+arch-image = "1.1.8"
 penfeizhou = "3.0.5"
-android-gif-drawable = "1.2.29"
+android-gif-drawable = "1.2.32"
 
 # @keep
 targetSdk = "36"
-version-catalog-update = "0.8.0"
 material = "1.13.0"
-material3 = "1.1.2"
-material3Android = "1.3.1"
 multidex = "2.0.1"
 viewpager2 = "1.2.0"
 vectordrawable = "1.2.0"
 swiperefreshlayout = "1.2.0-beta01"
 recyclerview = "1.4.0"
 sardine = "0.9"
-k2pdfopt = "0.2.0"
+k2pdfopt = "0.3.0"
 juniversalchardet = "2.5.0"
 
-versionCode = "484"
-versionName = "7.8.3"
+versionCode = "486"
+versionName = "7.8.5"
 
 [libraries]
 android-desugarJdkLibs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "androidDesugarJdkLibs" }
@@ -104,7 +98,12 @@ juniversalchardet = { module = "com.github.albfernandez:juniversalchardet", vers
 
 penfeizhou-awebp = { group = "com.github.penfeizhou.android.animation", name = "awebp", version.ref = "penfeizhou" }
 android-gif-drawable = { module = "pl.droidsonroids.gif:android-gif-drawable", version.ref = "android-gif-drawable" }
-tiff-loader = { module = "com.archko.reader.image:library-android", version.ref = "tiff-android" }
+tiff-loader = { module = "com.archko.reader.image:tiff-android", version.ref = "arch-image" }
+tiff-loader-jar = { module = "com.archko.reader.image:tiff-desktop", version.ref = "arch-image" }
+djvu-loader = { module = "com.archko.reader.image:djvu-android", version.ref = "arch-image" }
+djvu-loader-jar = { module = "com.archko.reader.image:djvu-desktop", version.ref = "arch-image" }
+mobi-loader = { module = "com.archko.reader.image:mobi-android", version.ref = "arch-image" }
+mobi-loader-jar = { module = "com.archko.reader.image:mobi-desktop", version.ref = "arch-image" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }

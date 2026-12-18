@@ -1,38 +1,41 @@
 package org.vudroid.core;
 
-import android.graphics.*;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
 
 import java.lang.ref.SoftReference;
-import java.util.Arrays;
 
+import cn.archko.pdf.core.cache.BitmapCache;
 import cn.archko.pdf.core.cache.BitmapPool;
 
+/**
+ * LOD 分块节点。
+ *
+ * 每个节点只负责一个 pageSliceBounds 区域的解码与绘制，层级由 Page 统一决定，
+ * 节点自身不再递归分裂。这样同一时刻只存在一个 LOD 层级，避免父子节点叠加绘制。
+ */
 public class PageTreeNode {
-    private static int SLICE_SIZE = calculateSliceSize();
-
-    private static int calculateSliceSize() {
-        int slice = dpToPx(128);
-        return slice * slice * 4;
-    }
-
-    private static int dpToPx(int dp) {
-        float density = android.content.res.Resources.getSystem().getDisplayMetrics().density;
-        return Math.round(dp * density);
-    }
     private Bitmap bitmap;
     private SoftReference<Bitmap> bitmapWeakReference;
+    private String bitmapKey;
+    private String decodeKey;
     private boolean decodingNow;
     private final RectF pageSliceBounds;
     final Page page;
-    private PageTreeNode[] children;
     private final int treeNodeDepthLevel;
-    private Matrix matrix = new Matrix();
-    private Paint bitmapPaint = null;
-    private DocumentView documentView;
-    private boolean invalidateFlag;
+    final int row;
+    final int col;
+    private final Matrix matrix = new Matrix();
+    private final Paint bitmapPaint;
+    private final DocumentView documentView;
     private Rect targetRect;
     private RectF targetRectF;
-    private final Paint strokePaint = strokePaint();
+    private final Rect bitmapSrcRect = new Rect();
     private ColorFilter filter;
 
     private Paint bmPaint() {
@@ -41,95 +44,57 @@ public class PageTreeNode {
         return paint;
     }
 
-    private Paint strokePaint() {
-        final Paint strokePaint = new Paint();
-        strokePaint.setColor(Color.GREEN);
-        strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setStrokeWidth(2);
-        return strokePaint;
-    }
-
-    PageTreeNode(DocumentView documentView, RectF localPageSliceBounds, Page page, int treeNodeDepthLevel, PageTreeNode parent, ColorFilter filter) {
+    PageTreeNode(DocumentView documentView, RectF pageSliceBounds, Page page,
+                 int treeNodeDepthLevel, int row, int col, ColorFilter filter) {
         this.documentView = documentView;
-        this.pageSliceBounds = evaluatePageSliceBounds(localPageSliceBounds, parent);
+        this.pageSliceBounds = new RectF(pageSliceBounds);
         this.page = page;
         this.treeNodeDepthLevel = treeNodeDepthLevel;
+        this.row = row;
+        this.col = col;
         this.filter = filter;
         bitmapPaint = bmPaint();
     }
 
     public void updateVisibility() {
-        invalidateChildren();
-        if (children != null) {
-            for (PageTreeNode child : children) {
-                child.updateVisibility();
-            }
-        }
         if (isVisible()) {
-            if (!thresholdHit()) {
-                if (getBitmap() != null && !invalidateFlag) {
-                    restoreBitmapReference();
-                } else {
-                    decodePageTreeNode();
-                }
+            if (getBitmap() != null) {
+                restoreBitmapReference();
+            } else {
+                decodePageTreeNode();
             }
-        }
-        if (!isVisibleAndNotHiddenByChildren()) {
+        } else {
             stopDecodingThisNode();
             setBitmap(null);
         }
     }
 
     public void invalidate() {
-        invalidateChildren();
-        invalidateRecursive();
-        updateVisibility();
-    }
-
-    private void invalidateRecursive() {
-        invalidateFlag = true;
-        if (children != null) {
-            for (PageTreeNode child : children) {
-                child.invalidateRecursive();
-            }
-        }
+        release();
         stopDecodingThisNode();
     }
 
     void invalidateNodeBounds() {
         targetRect = null;
         targetRectF = null;
-        if (children != null) {
-            for (PageTreeNode child : children) {
-                //System.out.println(String.format("level:%s, page:%s, slice:%s, target:%s",treeNodeDepthLevel,page.index, pageSliceBounds, getTargetRect()));
-                child.invalidateNodeBounds();
-            }
-        }
     }
 
     void draw(Canvas canvas) {
         if (!isVisible()) {
             return;
         }
-        Bitmap bmp = getBitmap();
-        if (bmp != null && !bmp.isRecycled()) {
-            //System.out.println(String.format("level:%s, page:%s, width:%s, %s, %s",
-            //        treeNodeDepthLevel, page.index, bmp.getWidth(), bmp.getHeight(), getTargetRect()));
-            canvas.drawBitmap(bmp, new Rect(0, 0, bmp.getWidth(), bmp.getHeight()), getTargetRect(), bitmapPaint);
-            //canvas.drawRect(getTargetRect(), strokePaint);
-        }
-        if (children == null) {
+        if (!Rect.intersects(documentView.getClipRect(), getTargetRect())) {
             return;
         }
-
-        //System.out.println(String.format("level:%s, page:%s, %s, target:%s,%s", treeNodeDepthLevel, page.index, pageSliceBounds, getTargetRect(), documentView.getViewRect()));
-        for (PageTreeNode child : children) {
-            child.draw(canvas);
+        Bitmap bmp = getBitmap();
+        if (bmp != null && !bmp.isRecycled()) {
+            bitmapSrcRect.set(0, 0, bmp.getWidth(), bmp.getHeight());
+            canvas.drawBitmap(bmp, bitmapSrcRect, getTargetRect(), bitmapPaint);
         }
     }
 
     private boolean isVisible() {
-        return RectF.intersects(documentView.getViewRect(), getTargetRectF());
+        return RectF.intersects(documentView.getViewRectForPage(), getTargetRectF());
     }
 
     private RectF getTargetRectF() {
@@ -139,50 +104,65 @@ public class PageTreeNode {
         return targetRectF;
     }
 
-    private void invalidateChildren() {
-        boolean isThresholdHit = thresholdHit();
-        boolean isVisible = isVisible();
-        if (isThresholdHit && children == null && isVisible) {
-            final int newThreshold = treeNodeDepthLevel * 2;
-            children = new PageTreeNode[]
-                    {
-                            new PageTreeNode(documentView, new RectF(0, 0, 0.5f, 0.5f), page, newThreshold, this, filter),
-                            new PageTreeNode(documentView, new RectF(0.5f, 0, 1.0f, 0.5f), page, newThreshold, this, filter),
-                            new PageTreeNode(documentView, new RectF(0, 0.5f, 0.5f, 1.0f), page, newThreshold, this, filter),
-                            new PageTreeNode(documentView, new RectF(0.5f, 0.5f, 1.0f, 1.0f), page, newThreshold, this, filter)
-                    };
-        }
-        if (!isThresholdHit && getBitmap() != null || !isVisible) {
-            recycleChildren();
-        }
-    }
-
-    private boolean thresholdHit() {
-        if (treeNodeDepthLevel == 2) {
-            return true;
-        }
-        float zoom = documentView.zoomModel.getZoom();
-        if (documentView.getOriention() == DocumentView.VERTICAL) {
-            int mainWidth = documentView.getWidth();
-            float height = page.getPageHeight(mainWidth, zoom);
-            return (mainWidth * zoom * height) / (treeNodeDepthLevel * treeNodeDepthLevel) > SLICE_SIZE;
-        } else {
-            int mainHeight = documentView.getHeight();
-            float width = page.getPageWidth(mainHeight, zoom);
-            return (mainHeight * zoom * width) / (treeNodeDepthLevel * treeNodeDepthLevel) > SLICE_SIZE;
-        }
+    boolean hasBitmap() {
+        return getLocalBitmap() != null;
     }
 
     public Bitmap getBitmap() {
-        Bitmap bitmap = bitmapWeakReference != null ? bitmapWeakReference.get() : null;
-        //if (null == bitmap) {
-        //    bitmap = BitmapCache.getInstance().getBitmap(getCacheKey());
-        //}
-        return bitmap;
+        if (bitmap != null && !bitmap.isRecycled()) {
+            return bitmap;
+        }
+        if (bitmapWeakReference != null) {
+            Bitmap softBitmap = bitmapWeakReference.get();
+            if (softBitmap != null && !softBitmap.isRecycled()) {
+                bitmap = softBitmap;
+                return softBitmap;
+            }
+        }
+        String key = getCacheKey();
+        Bitmap cached = BitmapCache.getInstance().getNodeBitmap(key);
+        if (cached != null) {
+            boolean restored = bitmap == null;
+            bitmap = cached;
+            bitmapKey = key;
+            bitmapWeakReference = new SoftReference<>(cached);
+            if (restored) {
+                //命中缓存恢复引用时不会走 setBitmap,这里补一次重绘
+                documentView.postInvalidateNode(getTargetRect());
+            }
+        }
+        return cached;
+    }
+
+    private Bitmap getLocalBitmap() {
+        if (bitmap != null && !bitmap.isRecycled()) {
+            return bitmap;
+        }
+        if (bitmapWeakReference != null) {
+            Bitmap softBitmap = bitmapWeakReference.get();
+            if (softBitmap != null && !softBitmap.isRecycled()) {
+                return softBitmap;
+            }
+        }
+        return null;
+    }
+
+    private int getZoomBucket() {
+        float zoom = documentView.zoomModel.getZoom();
+        if (zoom <= 0f) {
+            return 0;
+        }
+        //按半个octave量化,避免捏合时产生大量缓存key
+        return (int) Math.round(Math.log(zoom) / Math.log(2) * 2);
     }
 
     private String getCacheKey() {
-        return String.format("page:%s-level:%s-%s-%s-%s-%s", page.index, treeNodeDepthLevel, pageSliceBounds.left, pageSliceBounds.top, pageSliceBounds.right, pageSliceBounds.bottom);
+        return "node:" + page.index + "-" + System.identityHashCode(documentView.decodeService)
+                + "-gen:" + documentView.getCacheGeneration()
+                + "-zoom:" + getZoomBucket()
+                + "-level:" + treeNodeDepthLevel
+                + "-" + pageSliceBounds.left + "-" + pageSliceBounds.top
+                + "-" + pageSliceBounds.right + "-" + pageSliceBounds.bottom;
     }
 
     private void restoreBitmapReference() {
@@ -192,22 +172,33 @@ public class PageTreeNode {
     private final DecodeService.DecodeCallback decodeCallback = new DecodeService.DecodeCallback() {
         @Override
         public void decodeComplete(Bitmap bitmap, boolean isThumb, Object args) {
-            //if (null != bitmap) {
-            //    System.out.println(String.format("DecodeService index:%s, %s-%s, bitmap:%s-%s, bounds:%s, key:%s",
-            //            page.index, documentView.getWidth(), documentView.getHeight(), bitmap.getWidth(), bitmap.getHeight(),
-            //            page.bounds, getCacheKey()));
-            //}
+            String resultKey = args instanceof String ? (String) args : null;
+            if (bitmap == null) {
+                if (resultKey == null || resultKey.equals(decodeKey)) {
+                    setDecodingNow(false);
+                }
+                return;
+            }
+
+            //解码期间缩放档位/切边代次/节点已变化,这张图从未发布过,只能回池
+            if (resultKey != null && !resultKey.equals(getCacheKey())) {
+                setDecodingNow(false);
+                BitmapPool.getInstance().release(bitmap);
+                return;
+            }
 
             setBitmap(bitmap);
-            invalidateFlag = false;
             setDecodingNow(false);
-            page.setAspectRatio(documentView.decodeService.getPageWidth(page.index, page.crop), documentView.decodeService.getPageHeight(page.index, page.crop));
-            invalidateChildren();
+            documentView.post(() -> {
+                page.setAspectRatio(documentView.decodeService.getPageWidth(page.index, page.crop),
+                        documentView.decodeService.getPageHeight(page.index, page.crop));
+                page.onTileReady();
+            });
         }
 
         @Override
         public boolean shouldRender(int pageNumber, boolean isFullPage) {
-            Bitmap bmp = getBitmap();
+            Bitmap bmp = getLocalBitmap();
             if (bmp != null && !bmp.isRecycled()) {
                 return false;
             }
@@ -215,7 +206,6 @@ public class PageTreeNode {
             if (!isVisible) {
                 setBitmap(null);
                 setDecodingNow(false);
-                invalidateChildren();
             }
             return isVisible;
         }
@@ -231,7 +221,8 @@ public class PageTreeNode {
             return;
         }
         setDecodingNow(true);
-        documentView.decodeService.decodePage(getCacheKey(),
+        decodeKey = getCacheKey();
+        documentView.decodeService.decodePage(decodeKey,
                 this,
                 page.crop,
                 page.index,
@@ -240,38 +231,40 @@ public class PageTreeNode {
                 pageSliceBounds);
     }
 
-    private RectF evaluatePageSliceBounds(RectF localPageSliceBounds, PageTreeNode parent) {
-        if (parent == null) {
-            return localPageSliceBounds;
-        }
-        final Matrix matrix = new Matrix();
-        matrix.postScale(parent.pageSliceBounds.width(), parent.pageSliceBounds.height());
-        matrix.postTranslate(parent.pageSliceBounds.left, parent.pageSliceBounds.top);
-        final RectF sliceBounds = new RectF();
-        matrix.mapRect(sliceBounds, localPageSliceBounds);
-        return sliceBounds;
-    }
-
     private void setBitmap(Bitmap newBitmap) {
         if (newBitmap == null ||
-                (newBitmap != null && newBitmap.getWidth() == -1 && newBitmap.getHeight() == -1)) {
+                (newBitmap.getWidth() == -1 && newBitmap.getHeight() == -1)) {
             release();
             return;
         }
 
         if (bitmap != newBitmap) {
             release();
-            bitmapWeakReference = new SoftReference<>(newBitmap);
             bitmap = newBitmap;
-            documentView.postInvalidate();
+            bitmapWeakReference = new SoftReference<>(newBitmap);
+            bitmapKey = getCacheKey();
+            //缓存持有强引用,淘汰只删表项,绝不recycle
+            BitmapCache.getInstance().addNodeBitmap(bitmapKey, newBitmap);
+            documentView.postInvalidateNode(getTargetRect());
         }
     }
 
+    /**
+     * 只释放节点自身的引用,图片交给LRU缓存。离屏/回收时不要放回BitmapPool,
+     * 因为缓存里可能还有别的节点/页面引用同一张图。
+     */
     private void release() {
         if (bitmap != null) {
-            bitmapWeakReference.clear();
-            BitmapPool.getInstance().release(bitmap);
+            if (!bitmap.isRecycled()) {
+                String key = bitmapKey != null ? bitmapKey : getCacheKey();
+                BitmapCache.getInstance().addNodeBitmap(key, bitmap);
+            }
             bitmap = null;
+            bitmapKey = null;
+        }
+        if (bitmapWeakReference != null) {
+            bitmapWeakReference.clear();
+            bitmapWeakReference = null;
         }
     }
 
@@ -295,9 +288,9 @@ public class PageTreeNode {
             matrix.reset();
             matrix.postScale(page.bounds.width(), page.bounds.height());
             matrix.postTranslate(page.bounds.left, page.bounds.top);
-            RectF targetRectF = new RectF();
-            matrix.mapRect(targetRectF, pageSliceBounds);
-            targetRect = new Rect((int) targetRectF.left, (int) targetRectF.top, (int) targetRectF.right, (int) targetRectF.bottom);
+            RectF rectF = new RectF();
+            matrix.mapRect(rectF, pageSliceBounds);
+            targetRect = new Rect((int) rectF.left, (int) rectF.top, (int) rectF.right, (int) rectF.bottom);
         }
         return targetRect;
     }
@@ -306,75 +299,27 @@ public class PageTreeNode {
         if (!isDecodingNow()) {
             return;
         }
-        documentView.decodeService.stopDecoding(getCacheKey());
+        if (decodeKey != null) {
+            documentView.decodeService.stopDecoding(decodeKey);
+            decodeKey = null;
+        }
         setDecodingNow(false);
     }
 
-    private boolean isHiddenByChildren() {
-        if (children == null) {
-            return false;
-        }
-        for (PageTreeNode child : children) {
-            if (child.getBitmap() == null) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    void recycleChildren() {
-        if (children == null) {
-            return;
-        }
-        for (PageTreeNode child : children) {
-            child.recycle();
-        }
-        if (!childrenContainBitmaps()) {
-            children = null;
-        }
-    }
-
-    private boolean containsBitmaps() {
-        return getBitmap() != null || childrenContainBitmaps();
-    }
-
-    private boolean childrenContainBitmaps() {
-        if (children == null) {
-            return false;
-        }
-        for (PageTreeNode child : children) {
-            if (child.containsBitmaps()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void recycle() {
+    void recycle() {
         stopDecodingThisNode();
         setBitmap(null);
-        if (children != null) {
-            for (PageTreeNode child : children) {
-                child.recycle();
-            }
-        }
-    }
-
-    private boolean isVisibleAndNotHiddenByChildren() {
-        return isVisible() && !isHiddenByChildren();
     }
 
     @Override
     public String toString() {
         return "PageTreeNode{" +
-                "treeNodeDepthLevel=" + treeNodeDepthLevel +
-                ", children=" + Arrays.toString(children) +
+                "level=" + treeNodeDepthLevel +
+                ", row=" + row +
+                ", col=" + col +
                 ", pageSliceBounds=" + pageSliceBounds +
                 ", bitmap=" + bitmap +
-                ", bitmapWeakReference=" + bitmapWeakReference +
-                ", targetRectF=" + targetRectF +
                 ", targetRect=" + targetRect +
-                ", matrix=" + matrix +
                 '}';
     }
 }

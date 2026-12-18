@@ -104,7 +104,8 @@ class PdfFetcher(
             Rect(0, 0, size.width, size.height),
             size.width, size.height,
             RectF(0f, 0f, 1f, 1f),
-            1f
+            1f,
+            false
         )
         return bitmap
     }

@@ -31,6 +31,7 @@ import org.vudroid.core.multitouch.MultiTouchZoom;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import androidx.annotation.Nullable;
 import cn.archko.pdf.core.cache.BitmapCache;
@@ -58,12 +59,18 @@ public class DocumentView extends View implements ZoomListener {
     private final Flinger scroller;
     DecodingProgressModel progressModel;
     private RectF viewRect;
+    private RectF viewRectForPage;
     private boolean inZoom;
     private MultiTouchZoom multiTouchZoom;
     public static final int HORIZONTAL = LinearLayout.HORIZONTAL;
     public static final int VERTICAL = LinearLayout.VERTICAL;
     private int oriention = VERTICAL;
     private ColorFilter filter;
+
+    private static final AtomicInteger CACHE_GENERATION = new AtomicInteger();
+    private int cacheGeneration = CACHE_GENERATION.incrementAndGet();
+    private final Rect clipRect = new Rect();
+    private boolean invalidateScheduled;
 
     AnnotationManager annotationManager = null;
     private boolean selection;
@@ -77,11 +84,18 @@ public class DocumentView extends View implements ZoomListener {
     private float pageSelectionStartX, pageSelectionStartY;
     private float pageSelectionEndX, pageSelectionEndY;
 
+    // 缩放结束后忽略紧接着的一次单击,避免松手被当成点击而跳页
+    private boolean ignoreNextTap = false;
+
     // 绘制模式相关状态
     private boolean isDrawing = false;
     private Page drawingPage = null;
     private final List<PointF> drawingPoints = new ArrayList<>();
     private Paint drawingPaint;
+    private Paint selectionRectPaint;
+    private final Path drawPath = new Path();
+    private final PointF drawPoint = new PointF();
+    private final PointF drawPoint2 = new PointF();
     private PathConfig pathConfig = new PathConfig();
 
     private final GestureDetector mGestureDetector;
@@ -97,12 +111,21 @@ public class DocumentView extends View implements ZoomListener {
         return oriention;
     }
 
+    int getCacheGeneration() {
+        return cacheGeneration;
+    }
+
+    private void invalidateCacheGeneration() {
+        cacheGeneration = CACHE_GENERATION.incrementAndGet();
+        BitmapCache.getInstance().clearNode();
+    }
+
     public void setOriention(int oriention) {
         if (this.oriention != oriention) {
             pageToGoTo = getCurrentPage();
             this.oriention = oriention;
             zoomModel.setZoom(1f);
-            BitmapCache.getInstance().clearNode();
+            invalidateCacheGeneration();
             if (null != decodeService) {
                 decodeService.setOriention(oriention);
             }
@@ -116,9 +139,11 @@ public class DocumentView extends View implements ZoomListener {
     public void setCrop(boolean crop) {
         if (this.crop != crop) {
             this.crop = crop;
+            invalidateCacheGeneration();
             isInitialized = false;
             pageToGoTo = getCurrentPage();
             init();
+            updatePageVisibility();
         }
     }
 
@@ -203,8 +228,6 @@ public class DocumentView extends View implements ZoomListener {
         initMultiTouchZoomIfAvailable(zoomModel);
         mGestureDetector = new GestureDetector(context, new MySimpleOnGestureListener());
         this.docViewListener = docViewListener;
-
-        setLayerType(View.LAYER_TYPE_HARDWARE, null);
     }
 
     private void initMultiTouchZoomIfAvailable(ZoomModel zoomModel) {
@@ -309,6 +332,10 @@ public class DocumentView extends View implements ZoomListener {
     }
 
     private void updatePageVisibility() {
+        //onLayout/scroll 的 post 可能早于 init 执行，pages 为空时直接返回
+        if (!isInitialized || pages.size() == 0) {
+            return;
+        }
         List<Page> visibleList = new ArrayList<>();
 
         int currentPage = binarySearchCurrentPage();
@@ -360,6 +387,7 @@ public class DocumentView extends View implements ZoomListener {
 
     public void showDocument(boolean crop) {
         this.crop = crop;
+        invalidateCacheGeneration();
         // use post to ensure that document view has width and height before decoding begin
         post(() -> {
             init();
@@ -560,6 +588,22 @@ public class DocumentView extends View implements ZoomListener {
 
             if (multiTouchZoom.isResetLastPointAfterZoom()) {
                 multiTouchZoom.setResetLastPointAfterZoom(false);
+                // 缩放期间手势检测器没有收到事件,内部保存的还是缩放前的触点和待触发的单击,
+                // 直接继续处理会按旧触点算出一大段位移,或者把松手当成点击导致跳页。
+                // 先取消残留手势,再用当前触点重新起始一次,后续移动才以当前位置为基准。
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                mGestureDetector.onTouchEvent(cancel);
+                cancel.recycle();
+
+                if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    MotionEvent down = MotionEvent.obtain(ev);
+                    down.setAction(MotionEvent.ACTION_DOWN);
+                    mGestureDetector.onTouchEvent(down);
+                    down.recycle();
+                    ignoreNextTap = true;
+                }
+                return true;
             }
         }
 
@@ -673,6 +717,14 @@ public class DocumentView extends View implements ZoomListener {
 
         }
         viewRect = null;
+        viewRectForPage = null;
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        viewRect = null;
+        viewRectForPage = null;
     }
 
     RectF getViewRect() {
@@ -689,7 +741,7 @@ public class DocumentView extends View implements ZoomListener {
      * @return
      */
     RectF getViewRectForPage() {
-        if (viewRect == null) {
+        if (viewRectForPage == null) {
             float width = getWidth();
             float height = getHeight();
             float left = getScrollX();
@@ -701,35 +753,88 @@ public class DocumentView extends View implements ZoomListener {
                 height = height * 1.2f;
                 top = top - height * 0.2f;
             }
-            viewRect = new RectF(left, top, getScrollX() + width, getScrollY() + height);
+            viewRectForPage = new RectF(left, top, getScrollX() + width, getScrollY() + height);
         }
-        return viewRect;
+        return viewRectForPage;
+    }
+
+    Rect getClipRect() {
+        return clipRect;
+    }
+
+    /**
+     * 解码完成/缓存命中后请求重绘。
+     *
+     * 这里必须使用整视图重绘：带矩形的 invalidate 坐标是内容坐标，框架内部还会
+     * 再减去 scroll，之前手动减去 scroll 会导致翻页后脏矩形被平移出屏幕，表现为
+     * 只有缩略图、滑动一下才出现高清图。
+     */
+    void postInvalidateNode(Rect docRect) {
+        //解码线程也会调用,这里不做跨线程的可见性判断,直接合并成一次整视图重绘。
+        synchronized (this) {
+            if (invalidateScheduled) {
+                return;
+            }
+            invalidateScheduled = true;
+        }
+        post(invalidateRunnable);
+    }
+
+    void postInvalidateNode(RectF docRect) {
+        if (docRect == null) {
+            postInvalidateNode((Rect) null);
+        } else {
+            postInvalidateNode(new Rect((int) docRect.left, (int) docRect.top,
+                    (int) Math.ceil(docRect.right), (int) Math.ceil(docRect.bottom)));
+        }
+    }
+
+    private final Runnable invalidateRunnable = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (DocumentView.this) {
+                invalidateScheduled = false;
+            }
+            postInvalidateOnAnimation();
+        }
+    };
+
+    private boolean intersectsClip(RectF bounds) {
+        return bounds != null && bounds.right > clipRect.left && bounds.left < clipRect.right
+                && bounds.bottom > clipRect.top && bounds.top < clipRect.bottom;
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        canvas.getClipBounds(clipRect);
         Page page;
         int current = binarySearchCurrentPage();
         if (current == -1) {
             for (int i = 0; i < pages.size(); i++) {
                 page = pages.valueAt(i);
-                page.draw(canvas);
+                if (intersectsClip(page.bounds)) {
+                    page.draw(canvas);
+                }
             }
         } else {
             for (int i = current; i < pages.size(); i++) {
                 page = pages.valueAt(i);
                 if (page.isVisible()) {
-                    page.draw(canvas);
+                    if (intersectsClip(page.bounds)) {
+                        page.draw(canvas);
+                    }
                 } else {
                     break;
                 }
             }
 
-            for (int i = current; i >= 0; i--) {
+            for (int i = current - 1; i >= 0; i--) {
                 page = pages.valueAt(i);
                 if (page.isVisible()) {
-                    page.draw(canvas);
+                    if (intersectsClip(page.bounds)) {
+                        page.draw(canvas);
+                    }
                 } else {
                     break;
                 }
@@ -999,6 +1104,10 @@ public class DocumentView extends View implements ZoomListener {
 
         @Override
         public boolean onSingleTapConfirmed(MotionEvent e) {
+            if (ignoreNextTap) {
+                ignoreNextTap = false;
+                return true;
+            }
             Page page = getEventPage(e);
             Page evPage = tryHyperlink(e, page);
             if (evPage != null) {
@@ -1030,6 +1139,7 @@ public class DocumentView extends View implements ZoomListener {
         }
 
         public boolean onDown(MotionEvent ev) {
+            ignoreNextTap = false;
             stopScroller();
             return false;
         }
@@ -1045,6 +1155,7 @@ public class DocumentView extends View implements ZoomListener {
         }
 
         public boolean onScroll(MotionEvent ev, MotionEvent e2, float distanceX, float distanceY) {
+            ignoreNextTap = false;
             scrollBy((int) distanceX, (int) distanceY);
             return true;
         }
@@ -1276,22 +1387,24 @@ public class DocumentView extends View implements ZoomListener {
     }
 
     private void drawSelectionRect(Canvas canvas) {
-        Paint paint = new Paint();
-        paint.setColor(Color.argb(100, 0, 120, 215)); // 半透明蓝色
-        paint.setStyle(Paint.Style.FILL);
+        if (selectionRectPaint == null) {
+            selectionRectPaint = new Paint();
+        }
+        selectionRectPaint.setColor(Color.argb(100, 0, 120, 215)); // 半透明蓝色
+        selectionRectPaint.setStyle(Paint.Style.FILL);
 
         float left = Math.min(selectionStartX, selectionEndX);
         float top = Math.min(selectionStartY, selectionEndY);
         float right = Math.max(selectionStartX, selectionEndX);
         float bottom = Math.max(selectionStartY, selectionEndY);
 
-        canvas.drawRect(left, top, right, bottom, paint);
+        canvas.drawRect(left, top, right, bottom, selectionRectPaint);
 
         // 绘制边框
-        paint.setColor(Color.rgb(0, 120, 215));
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(2f);
-        canvas.drawRect(left, top, right, bottom, paint);
+        selectionRectPaint.setColor(Color.rgb(0, 120, 215));
+        selectionRectPaint.setStyle(Paint.Style.STROKE);
+        selectionRectPaint.setStrokeWidth(2f);
+        canvas.drawRect(left, top, right, bottom, selectionRectPaint);
     }
 
     private void drawCurrentPath(Canvas canvas) {
@@ -1319,26 +1432,24 @@ public class DocumentView extends View implements ZoomListener {
             }
 
             // 将相对坐标转换为屏幕坐标（考虑缩放和滚动）
-            float startX = convertRelativeToScreen(startPoint.x, startPoint.y, scale).x;
-            float startY = convertRelativeToScreen(startPoint.x, startPoint.y, scale).y;
-            float endX = convertRelativeToScreen(finalEndPoint.x, finalEndPoint.y, scale).x;
-            float endY = convertRelativeToScreen(finalEndPoint.x, finalEndPoint.y, scale).y;
-            //Log.d(TAG, String.format("startX:%s, startY:%s, endX:%s, endY:%s", startX, startY, endX, endY));
+            PointF startScreen = convertRelativeToScreen(startPoint.x, startPoint.y, scale, drawPoint);
+            PointF endScreen = convertRelativeToScreen(finalEndPoint.x, finalEndPoint.y, scale, drawPoint2);
+            //Log.d(TAG, String.format("startX:%s, startY:%s, endX:%s, endY:%s", startScreen.x, startScreen.y, endScreen.x, endScreen.y));
 
-            canvas.drawLine(startX, startY, endX, endY, drawingPaint);
+            canvas.drawLine(startScreen.x, startScreen.y, endScreen.x, endScreen.y, drawingPaint);
         } else if (pathConfig.getDrawType() == DrawType.CURVE) {
             // CURVE模式: 绘制曲线
-            Path path = new Path();
+            drawPath.reset();
 
-            PointF firstScreen = convertRelativeToScreen(drawingPoints.get(0).x, drawingPoints.get(0).y, scale);
-            path.moveTo(firstScreen.x, firstScreen.y);
+            PointF firstScreen = convertRelativeToScreen(drawingPoints.get(0).x, drawingPoints.get(0).y, scale, drawPoint);
+            drawPath.moveTo(firstScreen.x, firstScreen.y);
 
             for (int i = 1; i < drawingPoints.size(); i++) {
-                PointF screen = convertRelativeToScreen(drawingPoints.get(i).x, drawingPoints.get(i).y, scale);
-                path.lineTo(screen.x, screen.y);
+                PointF screen = convertRelativeToScreen(drawingPoints.get(i).x, drawingPoints.get(i).y, scale, drawPoint);
+                drawPath.lineTo(screen.x, screen.y);
             }
 
-            canvas.drawPath(path, drawingPaint);
+            canvas.drawPath(drawPath, drawingPaint);
         }
     }
 
@@ -1348,10 +1459,15 @@ public class DocumentView extends View implements ZoomListener {
      * 在 DocumentView.onDraw 中调用时，返回相对于 pageBounds 的坐标（不包含滚动偏移）
      */
     private PointF convertRelativeToScreen(float relativeX, float relativeY, float scale) {
+        return convertRelativeToScreen(relativeX, relativeY, scale, new PointF());
+    }
+
+    private PointF convertRelativeToScreen(float relativeX, float relativeY, float scale, PointF out) {
         // 获取原始页面尺寸
         APage vuPage = decodeService.getAPage(drawingPage.index);
         if (vuPage == null) {
-            return new PointF(0, 0);
+            out.set(0, 0);
+            return out;
         }
 
         // 将相对坐标转换为页面原始坐标
@@ -1376,7 +1492,8 @@ public class DocumentView extends View implements ZoomListener {
         float resultX = scaledX + drawingPage.bounds.left;
         float resultY = scaledY + drawingPage.bounds.top;
 
-        return new PointF(resultX, resultY);
+        out.set(resultX, resultY);
+        return out;
     }
 
     public void cancelFling() {
@@ -1405,6 +1522,8 @@ public class DocumentView extends View implements ZoomListener {
 
         public void startScroll(int startX, int startY, int dx, int dy, int duration) {
             if (duration == 0) {
+                //先终止正在进行的惯性滑动,否则旧的FlingRunnable会继续推进同一个scroller把位置拉回去
+                scroller.forceFinished(true);
                 scrollBy(dx, dy);
                 DocumentView.this.invalidate();
             } else {
@@ -1414,6 +1533,10 @@ public class DocumentView extends View implements ZoomListener {
 
         @Override
         public void run() {
+            //新的滑动/惯性已经接管scroller时,旧的回调直接退出,避免同一帧被推进两次
+            if (mCurrentFlingRunnable != this) {
+                return;
+            }
             if (scroller.isFinished()) {
                 return;
             }

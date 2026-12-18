@@ -598,6 +598,7 @@ object IntentFile {
                 || path.endsWith(".mobi", true)
                 || path.endsWith(".pptx", true)
                 || path.endsWith(".docx", true)
+                || path.endsWith(".doc", true)
                 || path.endsWith(".xlsx", true)
     }
 
@@ -607,6 +608,7 @@ object IntentFile {
                 || path.endsWith(".mobi", true)
                 || path.endsWith(".pptx", true)
                 || path.endsWith(".docx", true)
+                || path.endsWith(".doc", true)
                 || path.endsWith(".xlsx", true)
     }
 
@@ -631,6 +633,10 @@ object IntentFile {
 
     fun isDocx(path: String): Boolean {
         return path.endsWith(".docx", true)
+    }
+
+    fun isDoc(path: String): Boolean {
+        return path.endsWith(".doc", true)
     }
 
     fun isDjvu(name: String): Boolean {

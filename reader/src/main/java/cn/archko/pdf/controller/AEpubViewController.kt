@@ -96,6 +96,7 @@ class AEpubViewController(
     }
 
     override fun selectFont() {
+        decodeService?.resetCrop()
         controllerListener?.reloadDoc()
     }
 }

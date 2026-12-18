@@ -38,25 +38,40 @@ public class BitmapPool {
         Bitmap bitmap = null;
 
         synchronized (mLock) {
-            do {
-                bitmap = simplePool.acquire();
-            } while (bitmap != null && (bitmap.isRecycled() || bitmap.getConfig() != finalConfig));
-        }
+            while (true) {
+                Bitmap candidate = simplePool.acquire();
+                if (candidate == null) {
+                    break;
+                }
+                if (candidate.isRecycled()) {
+                    continue;
+                }
+                if (candidate.getConfig() != finalConfig) {
+                    candidate.recycle();
+                    continue;
+                }
+                if (candidate.getWidth() == width && candidate.getHeight() == height) {
+                    bitmap = candidate;
+                } else {
+                    // 尺寸不匹配，归还池中供以后复用，不能直接丢弃
+                    simplePool.release(candidate);
+                }
+                break;
+            }
 
-        if (bitmap != null) {
-            if (bitmap.getWidth() == width && bitmap.getHeight() == height) {
+            if (bitmap != null) {
                 try {
                     // 擦除颜色（0表示透明），复用前清空画布
                     bitmap.eraseColor(0);
                 } catch (Exception e) {
-                    // 极端情况擦除失败，放弃复用新建
-                    bitmap = createBitmapSafe(width, height, finalConfig);
+                    // 极端情况擦除失败，回收后新建
+                    bitmap.recycle();
+                    bitmap = null;
                 }
-            } else {
-                // 宽高不匹配，新建
-                bitmap = createBitmapSafe(width, height, finalConfig);
             }
-        } else {
+        }
+
+        if (bitmap == null) {
             // 池内无可用Bitmap，新建
             bitmap = createBitmapSafe(width, height, finalConfig);
         }

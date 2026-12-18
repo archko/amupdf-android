@@ -105,11 +105,12 @@ public class BitmapCache {
             synchronized (this) {
                 mapValue = bitmapLinkedMap.get(key);
                 if (mapValue != null) {
-                    hitCount++;
                     if (mapValue.isRecycled()) {
                         bitmapLinkedMap.remove(key);
+                        caculateSize();
                         return null;
                     }
+                    hitCount++;
                     return mapValue;
                 }
                 missCount++;
@@ -150,17 +151,18 @@ public class BitmapCache {
             if (value.isRecycled()) {
                 return null;
             }
-            while (mPoolSizeInBytes > MAX_PAGE_SIZE_IN_BYTES) {
-                removeLast();
-            }
-
-            mPoolSizeInBytes += value.getByteCount();
 
             Bitmap previous;
             synchronized (this) {
+                while (mPoolSizeInBytes > maxByte) {
+                    removeLast();
+                }
+
+                mPoolSizeInBytes += value.getByteCount();
+
                 putCount++;
                 previous = bitmapLinkedMap.put(key, value);
-                if (previous != null) {
+                if (previous != null && !previous.isRecycled()) {
                     mPoolSizeInBytes -= previous.getByteCount();
                 }
             }

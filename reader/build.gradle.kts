@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
@@ -17,14 +19,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         viewBinding = true
     }
 }
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
     api(libs.vectordrawable)
     //api (libs.swiperefreshlayout)
@@ -54,8 +59,7 @@ dependencies {
     //    exclude group: "androidx.activity"
     //    exclude group: "androidx.fragment"
     //}
-    implementation(libs.k2pdfopt)
-
     api(project(":vudroid"))
     api(project(":pdf-recyclerview"))
+    api(libs.k2pdfopt)
 }

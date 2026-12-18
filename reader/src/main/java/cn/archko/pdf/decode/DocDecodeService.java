@@ -9,7 +9,7 @@ import android.os.Message;
 import android.util.Log;
 import android.util.SparseArray;
 
-import com.github.axet.k2pdfopt.K2PdfOpt;
+import com.archko.reader.k2pdfopt.K2PdfOpt;
 
 import org.vudroid.core.DecodeService;
 import org.vudroid.core.DecodeTask;
@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 
+import cn.archko.pdf.common.ReflowCache;
 import cn.archko.pdf.common.ReflowHelper;
 import cn.archko.pdf.core.cache.BitmapCache;
 import cn.archko.pdf.core.cache.BitmapPool;
@@ -66,6 +67,7 @@ public class DocDecodeService {
     private APageSizeLoader.PageSizeBean pageSizeBean;
 
     private K2PdfOpt k2PdfOpt = new K2PdfOpt();
+    private volatile ReflowCache reflowCache;
     private final Handler.Callback mCallback = new Handler.Callback() {
         public boolean handleMessage(Message msg) {
             int what = msg.what;
@@ -173,6 +175,7 @@ public class DocDecodeService {
         if (null == document) {
             return null;
         }
+        reflowCache = new ReflowCache(path);
         int count = document.getPageCount();
         APageSizeLoader.PageSizeBean psb = APageSizeLoader.INSTANCE.loadPageSizeFromFile(count, path);
         if (null != psb) {
@@ -214,7 +217,8 @@ public class DocDecodeService {
                 width,
                 height,
                 new RectF(0, 0, 1, 1),
-                1 / ratio);
+                1 / ratio,
+                false);
 
         Rect cropBounds = SmartCropUtils.INSTANCE.detectSmartCropBounds(thumb);
         BitmapPool.getInstance().release(thumb);
@@ -247,7 +251,12 @@ public class DocDecodeService {
     }
 
     public void decodePage(String decodeKey, PageTreeNode node, boolean crop, int pageNumber, final DecodeService.DecodeCallback decodeCallback, float zoom, RectF pageSliceBounds, int dpi, float fontSize) {
+        decodePage(decodeKey, node, crop, pageNumber, decodeCallback, zoom, pageSliceBounds, dpi, fontSize, -0.2f);
+    }
+
+    public void decodePage(String decodeKey, PageTreeNode node, boolean crop, int pageNumber, final DecodeService.DecodeCallback decodeCallback, float zoom, RectF pageSliceBounds, int dpi, float fontSize, float wordSpacing) {
         final DecodeTask decodeTask = new DecodeTask(node, crop, pageNumber, decodeCallback, zoom, decodeKey, pageSliceBounds, dpi, fontSize);
+        decodeTask.wordSpacing = wordSpacing;
         Message message = Message.obtain();
         message.obj = decodeTask;
         message.what = MSG_DECODE_START;
@@ -268,6 +277,40 @@ public class DocDecodeService {
         if (isRecycled || isTaskDead(task)) {
             return;
         }
+
+        String reflowKey = null;
+        ReflowCache cache = reflowCache;
+        APage aPage = aPageList.get(task.pageNumber);
+        float pageWidthPts = aPage.getWidth(task.crop);
+        float pageHeightPts = aPage.getHeight(task.crop);
+        float renderDpi = ReflowHelper.renderDpiForPage(pageWidthPts, pageHeightPts);
+        if (task.dpi > 0 && cache != null) {
+            reflowKey = cache.buildKey(
+                    task.pageNumber,
+                    getTargetWidth(),
+                    getTargetHeight(),
+                    task.dpi,
+                    renderDpi,
+                    task.fontSize,
+                    task.wordSpacing,
+                    task.crop,
+                    oriention,
+                    task.pageSliceBounds
+            );
+            List<Bitmap> cached = cache.load(reflowKey);
+            if (cached != null && !cached.isEmpty()) {
+                if (isTaskDead(task)) {
+                    for (Bitmap bmp : cached) {
+                        bmp.recycle();
+                    }
+                    return;
+                }
+                Log.d(TAG, String.format("performDecode.hit reflow cache:%s", task.pageNumber));
+                finishDecoding(task, null, cached);
+                return;
+            }
+        }
+
         CodecPage vuPage = getPage(task.pageNumber);
         preloadNextPage(task.pageNumber);
 
@@ -278,14 +321,18 @@ public class DocDecodeService {
         Bitmap bitmap = BitmapCache.getInstance().getBitmap(task.decodeKey);
         if (null != bitmap) {
             Log.d("TAG", String.format("performDecode.hit cache:%s-%s", task.pageNumber, task.decodeKey));
-            k2pdfAndFinish(task, bitmap);
+            float sourceDpi = ReflowHelper.sourceDpiForBitmap(
+                    bitmap.getWidth(),
+                    aPage.getWidth(task.crop) * task.pageSliceBounds.width());
+            if (sourceDpi <= 0f) {
+                sourceDpi = renderDpi;
+            }
+            k2pdfAndFinish(task, bitmap, sourceDpi, reflowKey);
             return;
         }
         if (isTaskDead(task)) {
             return;
         }
-
-        APage aPage = aPageList.get(task.pageNumber);
 
         Rect cropBounds;
         if (task.crop) {
@@ -296,14 +343,15 @@ public class DocDecodeService {
         }
 
         //scale需要在切边后计算,否则缩放值是不对
-        float scale = calculateScale(aPage, task.crop) * task.zoom;
+        float scale = renderDpi / 72f;
         Rect rect = getScaledSize(task, aPage, scale, task.crop);
         bitmap = vuPage.renderBitmap(
                 cropBounds,
                 rect.width(),
                 rect.height(),
                 task.pageSliceBounds,
-                scale);
+                scale,
+                task.node != null);
         if (null != bitmap) {
             BitmapCache.getInstance().addBitmap(task.decodeKey, bitmap);
         }
@@ -313,23 +361,38 @@ public class DocDecodeService {
             return;
         }
 
-        k2pdfAndFinish(task, bitmap);
+        float sourceDpi = renderDpi;
+        if (null != bitmap) {
+            float bitmapDpi = ReflowHelper.sourceDpiForBitmap(
+                    bitmap.getWidth(),
+                    aPage.getWidth(task.crop) * task.pageSliceBounds.width());
+            if (bitmapDpi > 0f) {
+                sourceDpi = bitmapDpi;
+            }
+        }
+        k2pdfAndFinish(task, bitmap, sourceDpi, reflowKey);
     }
 
-    private void k2pdfAndFinish(DecodeTask task, Bitmap bitmap) {
+    private void k2pdfAndFinish(DecodeTask task, Bitmap bitmap, float sourceDpi, String reflowKey) {
         List<Bitmap> bitmaps = null;
-        if (task.dpi > 0) {
+        if (task.dpi > 0 && bitmap != null) {
             bitmaps = ReflowHelper.INSTANCE.k2pdf2bitmap(
                     k2PdfOpt,
                     task.fontSize,
                     bitmap,
                     getTargetWidth(),
                     getTargetHeight(),
-                    task.dpi
+                    task.dpi,
+                    sourceDpi,
+                    task.wordSpacing
             );
         }
 
         finishDecoding(task, bitmap, bitmaps);
+        ReflowCache cache = reflowCache;
+        if (bitmaps != null && !bitmaps.isEmpty() && cache != null && reflowKey != null) {
+            cache.save(reflowKey, bitmaps);
+        }
     }
 
     Rect getScaledSize(final DecodeTask task, final APage vuPage, float scale, boolean crop) {
@@ -463,6 +526,7 @@ public class DocDecodeService {
             if (null != document) {
                 document.recycle();
             }
+            reflowCache = null;
             if (null != codecContext) {
                 codecContext.recycle();
             }
