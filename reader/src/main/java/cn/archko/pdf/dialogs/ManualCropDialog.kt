@@ -25,6 +25,7 @@ class ManualCropDialog : DialogFragment() {
     private var page: APage? = null
     private var decodeService: DecodeService? = null
     private var confirmListener: ((Rect) -> Unit)? = null
+    private var parityListener: ((Rect) -> Unit)? = null
     private var previewBitmap: Bitmap? = null
     private var overlayView: ManualCropOverlayView? = null
 
@@ -36,6 +37,11 @@ class ManualCropDialog : DialogFragment() {
 
     fun withListener(listener: (Rect) -> Unit): ManualCropDialog {
         this.confirmListener = listener
+        return this
+    }
+
+    fun withParityListener(listener: (Rect) -> Unit): ManualCropDialog {
+        this.parityListener = listener
         return this
     }
 
@@ -92,6 +98,18 @@ class ManualCropDialog : DialogFragment() {
             val rect = overlay.getCropPageRect()
             if (rect.width() > 0 && rect.height() > 0) {
                 confirmListener?.invoke(rect)
+                dismiss()
+            }
+        }
+        val parityButton = view.findViewById<TextView>(R.id.crop_confirm_parity)
+        parityButton.text = getString(
+            if ((aPage.index + 1) % 2 == 1) R.string.crop_apply_odd_pages
+            else R.string.crop_apply_even_pages
+        )
+        parityButton.setOnClickListener {
+            val rect = overlay.getCropPageRect()
+            if (rect.width() > 0 && rect.height() > 0) {
+                parityListener?.invoke(rect)
                 dismiss()
             }
         }

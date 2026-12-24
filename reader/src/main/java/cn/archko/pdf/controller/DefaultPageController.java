@@ -1,5 +1,6 @@
 package cn.archko.pdf.controller;
 
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.view.LayoutInflater;
@@ -41,6 +42,7 @@ public abstract class DefaultPageController implements IPageController, View.OnC
     protected ImageButton reflowButton;
     protected ImageButton imageButton;
     protected ImageButton oriButton;
+    protected ImageButton screenOrientationButton;
     protected ImageButton ocrButton;
     protected ImageButton aiButton;
     protected ImageButton bookmarkButton;
@@ -87,6 +89,7 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         reflowButton = view.findViewById(R.id.reflowButton);
         imageButton = view.findViewById(R.id.imageButton);
         oriButton = view.findViewById(R.id.oriButton);
+        screenOrientationButton = view.findViewById(R.id.screenOrientationButton);
         ocrButton = view.findViewById(R.id.ocrButton);
         aiButton = view.findViewById(R.id.aiButton);
         bookmarkButton = view.findViewById(R.id.bookmarkButton);
@@ -119,6 +122,7 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         reflowButton.setOnClickListener(this);
         imageButton.setOnClickListener(this);
         oriButton.setOnClickListener(this);
+        screenOrientationButton.setOnClickListener(this);
         mBackButton.setOnClickListener(this);
         ocrButton.setOnClickListener(this);
         aiButton.setOnClickListener(this);
@@ -193,6 +197,16 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         }
     }
 
+    public void updateScreenOrientation() {
+        if (screenOrientationButton == null) {
+            return;
+        }
+        boolean portrait = topLayout.getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_PORTRAIT;
+        screenOrientationButton.setImageResource(
+                portrait ? R.drawable.ic_portrait : R.drawable.ic_landscape);
+    }
+
     public void updateSelection() {
         if (selection) {
             selectButton.setColorFilter(Color.argb(0xFF, 0, 255, 0));
@@ -230,6 +244,7 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         topLayout.setVisibility(View.VISIBLE);
         bottomLayout.setVisibility(View.VISIBLE);
         updateOrientation();
+        updateScreenOrientation();
     }
 
     public void hide() {
@@ -260,6 +275,8 @@ public abstract class DefaultPageController implements IPageController, View.OnC
             }
             updateOrientation();
             controllerListener.changeOrientation(ori);
+        } else if (R.id.screenOrientationButton == id) {
+            controllerListener.changeScreenOrientation();
         } else if (R.id.ocrButton == id) {
             controllerListener.ocr();
         } else if (R.id.previewButton == id) {

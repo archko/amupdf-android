@@ -29,6 +29,12 @@ public interface DecodeService {
 
     void applyManualCrop(Rect bounds);
 
+    /**
+     * 手动切边。pageParity 为 -1 时应用到所有页面；
+     * 0/1 时只应用到页索引奇偶性匹配的页面（与当前页的 1-based 图像页奇偶一致）。
+     */
+    void applyManualCrop(Rect bounds, int pageParity);
+
     Bitmap renderPagePreview(int page, int maxSize);
 
     boolean relayout(ReflowStyle style);

@@ -36,7 +36,6 @@ import cn.archko.pdf.core.common.PdfOptionRepository.getColorMode
 import cn.archko.pdf.core.common.PdfOptionRepository.getDirsFirst
 import cn.archko.pdf.core.common.PdfOptionRepository.getFullscreen
 import cn.archko.pdf.core.common.PdfOptionRepository.getKeepOn
-import cn.archko.pdf.core.common.PdfOptionRepository.getOrientation
 import cn.archko.pdf.core.common.PdfOptionRepository.getShowExtension
 import cn.archko.pdf.core.common.PdfOptionRepository.setAutoScan
 import cn.archko.pdf.core.common.PdfOptionRepository.setAutocrop
@@ -46,7 +45,6 @@ import cn.archko.pdf.core.common.PdfOptionRepository.setDirsFirst
 import cn.archko.pdf.core.common.PdfOptionRepository.setFullscreen
 import cn.archko.pdf.core.common.PdfOptionRepository.setImageOcr
 import cn.archko.pdf.core.common.PdfOptionRepository.setKeepOn
-import cn.archko.pdf.core.common.PdfOptionRepository.setOrientation
 import cn.archko.pdf.core.common.PdfOptionRepository.setScanFolder
 import cn.archko.pdf.core.common.PdfOptionRepository.setShowExtension
 import cn.archko.pdf.core.common.PdfOptionRepository.setStyle
@@ -112,17 +110,6 @@ class PdfOptionsActivity : FragmentActivity() {
 
     private fun initPrefsFromMMkv() {
         var prefs = Prefs(
-            TYPE_LIST,
-            getString(R.string.opts_orientation),
-            getString(R.string.opts_orientation),
-            PdfOptionKeys.PREF_ORIENTATION,
-            resources.getStringArray(R.array.opts_orientations),
-            resources.getStringArray(R.array.opts_orientation_labels),
-            getOrientation()
-        )
-        prefsList.add(prefs)
-
-        prefs = Prefs(
             TYPE_CHECK,
             getString(R.string.opts_fullscreen),
             getString(R.string.opts_fullscreen),
@@ -378,9 +365,7 @@ class PdfOptionsActivity : FragmentActivity() {
         }
 
         fun setCheckListVal(key: String?, value: Any) {
-            if (TextUtils.equals(key, PdfOptionKeys.PREF_ORIENTATION)) {
-                setOrientation(value.toString().toInt())
-            } else if (TextUtils.equals(key, PdfOptionKeys.PREF_COLORMODE)) {
+            if (TextUtils.equals(key, PdfOptionKeys.PREF_COLORMODE)) {
                 setColorMode(value.toString().toInt())
             } else if (TextUtils.equals(key, PdfOptionKeys.PREF_STYLE)) {
                 setStyle(value.toString().toInt())

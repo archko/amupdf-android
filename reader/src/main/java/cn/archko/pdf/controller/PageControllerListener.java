@@ -7,6 +7,8 @@ public interface PageControllerListener {
 
     void changeOrientation(int ori);
 
+    void changeScreenOrientation();
+
     void back();
 
     void showOutline();

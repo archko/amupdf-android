@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -49,7 +50,6 @@ import cn.archko.pdf.core.common.GlobalEvent
 import cn.archko.pdf.core.common.IntentFile
 import cn.archko.pdf.core.common.Logcat
 import cn.archko.pdf.core.common.PdfOptionRepository
-import cn.archko.pdf.core.common.SensorHelper
 import cn.archko.pdf.core.common.StatusBarHelper
 import cn.archko.pdf.core.entity.BookProgress
 import cn.archko.pdf.core.entity.CropMode
@@ -89,8 +89,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     private var mPath: String? = null
 
     private var controllerListener: ControllerListener? = null
-
-    private var sensorHelper: SensorHelper? = null
 
     private var isDocLoaded: Boolean = false
     private var isResumed: Boolean = false
@@ -201,8 +199,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             ).show()
             return
         }
-        sensorHelper = SensorHelper(this)
-
         clean()
 
         loadBook()
@@ -286,6 +282,14 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         mReflowLayout = findViewById(R.id.reflow_layout)
 
         documentLayout = findViewById(R.id.document_layout)
+
+        // 锁定当前屏幕方向，后续由底部栏按钮手动切换
+        val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        requestedOrientation = if (portrait) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
     }
 
     private fun updateControls() {
@@ -652,6 +656,10 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             changeOri(ori)
         }
 
+        override fun changeScreenOrientation() {
+            this@AMuPDFRecyclerViewActivity.changeScreenOrientation()
+        }
+
         override fun toggleTts() {
             if (!ttsMode) {
                 if (ttsService != null && ttsService?.isInitialized == true) {
@@ -846,6 +854,21 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         viewController?.setOrientation(ori)
     }
 
+    private fun changeScreenOrientation() {
+        val currentlyPortrait =
+            resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        requestedOrientation = if (currentlyPortrait) {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        handler.postDelayed({
+            pageController?.updateScreenOrientation()
+            StatusBarHelper.hideSystemUI(this)
+            StatusBarHelper.setStatusBarImmerse(window)
+        }, 150)
+    }
+
     private fun showOutline() {
         OutlineTabFragment.showDialog(
             this,
@@ -897,12 +920,20 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             .withPage(aPage, ds)
             .withListener { rect: Rect ->
                 ds.applyManualCrop(rect)
-                docViewModel.storeCropMode(CropMode.MANUAL)
-                viewMode = ViewMode.CROP
-                applyViewMode(getCurrentPos())
-                setReflowButton(docViewModel.getReflow())
+                onManualCropApplied()
+            }
+            .withParityListener { rect: Rect ->
+                ds.applyManualCrop(rect, aPage.index % 2)
+                onManualCropApplied()
             }
             .show(supportFragmentManager, "ManualCropDialog")
+    }
+
+    private fun onManualCropApplied() {
+        docViewModel.storeCropMode(CropMode.MANUAL)
+        viewMode = ViewMode.CROP
+        applyViewMode(getCurrentPos())
+        setReflowButton(docViewModel.getReflow())
     }
 
     private fun ai() {
@@ -984,6 +1015,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         viewController?.onConfigurationChanged(newConfig)
+        pageController?.updateScreenOrientation()
     }
 
     private fun updateProgress(index: Int) {
@@ -1045,7 +1077,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     override fun onResume() {
         super.onResume()
         isResumed = true
-        sensorHelper?.onResume()
         viewController?.onResume()
         lifecycleScope.launch {
             var keepOn = false
@@ -1097,7 +1128,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                 pendingPos = first
             }
         }
-        sensorHelper?.onPause()
         viewController?.onPause()
         stopObservingAnnotations()
     }

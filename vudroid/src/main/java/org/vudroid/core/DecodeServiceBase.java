@@ -323,6 +323,11 @@ public class DecodeServiceBase implements DecodeService {
 
     @Override
     public void applyManualCrop(Rect bounds) {
+        applyManualCrop(bounds, -1);
+    }
+
+    @Override
+    public void applyManualCrop(Rect bounds, int pageParity) {
         if (bounds == null || bounds.width() <= 0 || bounds.height() <= 0) {
             return;
         }
@@ -333,6 +338,9 @@ public class DecodeServiceBase implements DecodeService {
             cropMode = CropMode.MANUAL;
             List<APage> list = aPageList;
             for (APage page : list) {
+                if (pageParity >= 0 && (page.index & 1) != pageParity) {
+                    continue;
+                }
                 int left = Math.max(0, Math.min(bounds.left, (int) page.getWidth()));
                 int top = Math.max(0, Math.min(bounds.top, (int) page.getHeight()));
                 int right = Math.max(left, Math.min(bounds.right, (int) page.getWidth()));

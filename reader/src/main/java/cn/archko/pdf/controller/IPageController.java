@@ -9,6 +9,8 @@ public interface IPageController {
 
     void updatePageProgress(int index);
 
+    void updateScreenOrientation();
+
     void updateTitle(String path);
 
     void setReflowButton(int reflow);

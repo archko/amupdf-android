@@ -224,6 +224,7 @@ class EpubPageController(
         bottomLayout.visibility = View.VISIBLE
         reflowLayout.visibility = View.VISIBLE
         updateOrientation()
+        updateScreenOrientation()
     }
 
     override fun hide() {
