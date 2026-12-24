@@ -114,9 +114,9 @@
                         android:layout_height="42dp"
                         android:background="@drawable/button"
                         android:contentDescription="@string/toggle_reflow_image"
-                        android:src="@drawable/ic_image_text"
-                        android:visibility="visible"
-                        tools:visibility="visible" />
+                        android:src="@drawable/ic_reflow"
+                        android:visibility="gone"
+                        tools:visibility="gone" />
 
                     <ImageButton
                         android:id="@+id/ocrButton"

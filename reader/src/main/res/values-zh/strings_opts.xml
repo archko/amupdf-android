@@ -136,8 +136,9 @@
     <string name="crop_none">无切边</string>
     <string name="crop_auto">自动切边</string>
     <string name="crop_manual">手动切边</string>
-    <string name="crop_apply_odd_pages">奇数页应用</string>
-    <string name="crop_apply_even_pages">偶数页应用</string>
+    <string name="crop_apply_odd_pages">应用奇数页</string>
+    <string name="crop_apply_even_pages">应用偶数页</string>
+    <string name="crop_apply_all_pages">应用全部页面</string>
     <string name="manual_crop_coords">左 %1$d  上 %2$d  右 %3$d  下 %4$d</string>
     <string name="epub_style_title">阅读样式</string>
     <string name="epub_style_font">字体</string>

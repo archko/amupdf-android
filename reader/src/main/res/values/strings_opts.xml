@@ -172,8 +172,9 @@
     <string name="crop_none">No Crop</string>
     <string name="crop_auto">Auto Crop</string>
     <string name="crop_manual">Manual Crop</string>
-    <string name="crop_apply_odd_pages">Apply to Odd Pages</string>
-    <string name="crop_apply_even_pages">Apply to Even Pages</string>
+    <string name="crop_apply_odd_pages">Apply to Odd</string>
+    <string name="crop_apply_even_pages">Apply to Even</string>
+    <string name="crop_apply_all_pages">Apply to All</string>
     <string name="manual_crop_coords">Left %1$d  Top %2$d  Right %3$d  Bottom %4$d</string>
     <string name="epub_style_title">Reading Style</string>
     <string name="epub_style_font">Font</string>

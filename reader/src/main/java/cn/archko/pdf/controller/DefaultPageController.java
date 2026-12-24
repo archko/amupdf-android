@@ -260,7 +260,9 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         } else if (R.id.back_button == id) {
             controllerListener.back();
         } else if (R.id.reflowButton == id) {
-            controllerListener.toggleReflow();
+            // 原来的文本重排入口停用，保留代码；reflowButton 改为触发图片重排
+            // controllerListener.toggleReflow();
+            controllerListener.toggleReflowImage();
         } else if (R.id.imageButton == id) {
             controllerListener.toggleReflowImage();
         } else if (R.id.autoCropButton == id) {

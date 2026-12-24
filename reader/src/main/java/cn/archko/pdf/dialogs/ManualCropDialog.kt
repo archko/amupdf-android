@@ -102,8 +102,9 @@ class ManualCropDialog : DialogFragment() {
             }
         }
         val parityButton = view.findViewById<TextView>(R.id.crop_confirm_parity)
+        val pageNumber = aPage.index + 1
         parityButton.text = getString(
-            if ((aPage.index + 1) % 2 == 1) R.string.crop_apply_odd_pages
+            if (pageNumber % 2 == 1) R.string.crop_apply_odd_pages
             else R.string.crop_apply_even_pages
         )
         parityButton.setOnClickListener {

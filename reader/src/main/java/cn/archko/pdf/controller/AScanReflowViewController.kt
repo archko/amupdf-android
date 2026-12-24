@@ -104,6 +104,7 @@ class AScanReflowViewController(
                 valueTo = 0.8f
                 stepSize = 0.05f
                 value = (Math.round(getWordSpacing() * 20f) / 20f).coerceIn(0.05f, 0.8f)
+                setLabelFormatter { value -> String.format(Locale.US, "%.2f", value) }
             }
             fontSlider = mStyleControls!!.findViewById(R.id.font_slider)
             fontSlider?.apply {
@@ -112,6 +113,7 @@ class AScanReflowViewController(
                 value = getFontSize().let {
                     (Math.round(it * 10f) / 10f).coerceIn(0.5f, 2.4f)
                 }
+                setLabelFormatter { value -> String.format(Locale.US, "%.1f", value) }
             }
 
             val lp = RelativeLayout.LayoutParams(

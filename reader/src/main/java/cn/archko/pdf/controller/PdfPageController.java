@@ -22,7 +22,7 @@ public class PdfPageController extends DefaultPageController {
         selectButton.setVisibility(View.VISIBLE);
         penButton.setVisibility(View.VISIBLE);
         reflowButton.setVisibility(View.VISIBLE);
-        imageButton.setVisibility(View.VISIBLE);
+        imageButton.setVisibility(View.GONE);
         autoCropButton.setVisibility(View.VISIBLE);
         outlineButton.setVisibility(View.VISIBLE);
         oriButton.setVisibility(View.VISIBLE);
@@ -40,7 +40,7 @@ public class PdfPageController extends DefaultPageController {
 
         ttsButton.setVisibility(View.VISIBLE);
         reflowButton.setVisibility(View.VISIBLE);
-        imageButton.setVisibility(View.VISIBLE);
+        imageButton.setVisibility(View.GONE);
         autoCropButton.setVisibility(View.VISIBLE);
         outlineButton.setVisibility(View.VISIBLE);
         ocrButton.setVisibility(View.VISIBLE);
@@ -71,8 +71,8 @@ public class PdfPageController extends DefaultPageController {
             imageButton.setColorFilter(Color.argb(0xFF, 255, 255, 255));
         } else if (reflow == BookProgress.REFLOW_SCAN) {
             cropMode = CropMode.NONE;
-            reflowButton.setColorFilter(Color.argb(0xFF, 255, 255, 255));
-            imageButton.setColorFilter(Color.argb(0xFF, 0, 255, 0));
+            reflowButton.setColorFilter(Color.argb(0xFF, 0, 255, 0));
+            imageButton.setColorFilter(Color.argb(0xFF, 255, 255, 255));
         } else {
             reflowButton.setColorFilter(Color.argb(0xFF, 255, 255, 255));
             imageButton.setColorFilter(Color.argb(0xFF, 255, 255, 255));
@@ -103,9 +103,13 @@ public class PdfPageController extends DefaultPageController {
     public void showReflowImage(int reflow) {
         boolean shouldReflow = reflow == BookProgress.REFLOW_SCAN;
         if (shouldReflow) {
-            imageButton.setColorFilter(Color.argb(0xFF, 172, 114, 37));
+            reflowButton.setColorFilter(Color.argb(0xFF, 172, 114, 37));
+            imageButton.setColorFilter(Color.argb(0xFF, 255, 255, 255));
         } else {
             imageButton.setColorFilter(Color.argb(0xFF, 255, 255, 255));
+            if (reflow != BookProgress.REFLOW_TXT) {
+                reflowButton.setColorFilter(Color.argb(0xFF, 255, 255, 255));
+            }
         }
     }
 }
