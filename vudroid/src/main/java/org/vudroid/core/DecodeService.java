@@ -1,6 +1,7 @@
 package org.vudroid.core;
 
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.view.View;
 
@@ -12,6 +13,7 @@ import java.util.List;
 
 import cn.archko.pdf.core.common.APageSizeLoader;
 import cn.archko.pdf.core.entity.APage;
+import cn.archko.pdf.core.entity.ReflowStyle;
 
 public interface DecodeService {
 
@@ -19,7 +21,17 @@ public interface DecodeService {
 
     CodecDocument open(String path, boolean cachePage, boolean crop);
 
+    CodecDocument open(String path, boolean cachePage, int cropMode);
+
     APageSizeLoader.PageSizeBean getPageSizeBean();
+
+    int getCropMode();
+
+    void applyManualCrop(Rect bounds);
+
+    Bitmap renderPagePreview(int page, int maxSize);
+
+    boolean relayout(ReflowStyle style);
 
     void decodePage(String decodeKey, PageTreeNode node, boolean crop, int pageNumber, DecodeCallback decodeCallback, float zoom, RectF pageSliceBounds);
 

@@ -17,6 +17,7 @@ import org.vudroid.core.codec.CodecPage;
 import org.vudroid.core.codec.OutlineLink;
 import org.vudroid.djvudroid.codec.DjvuContext;
 import org.vudroid.epub.codec.EpubContext;
+import org.vudroid.epub.codec.EpubDocument;
 import org.vudroid.pdfdroid.codec.PdfContext;
 
 import java.io.IOException;
@@ -36,7 +37,9 @@ import cn.archko.pdf.core.common.APageSizeLoader;
 import cn.archko.pdf.core.common.IntentFile;
 import cn.archko.pdf.core.common.Logcat;
 import cn.archko.pdf.core.entity.APage;
+import cn.archko.pdf.core.entity.CropMode;
 import cn.archko.pdf.core.entity.ReflowBean;
+import cn.archko.pdf.core.entity.ReflowStyle;
 import cn.archko.pdf.core.utils.SmartCropUtils;
 
 public class DecodeServiceBase implements DecodeService {
@@ -61,11 +64,13 @@ public class DecodeServiceBase implements DecodeService {
     private boolean isRecycled;
     private Handler mHandler;
     private Handler mDecodeHandler;
-    private final List<APage> aPageList = new ArrayList<>();
+    private volatile List<APage> aPageList = new ArrayList<>();
     private String path;
     private boolean cachePage = true;
-    private boolean crop = false;
-    private APageSizeLoader.PageSizeBean pageSizeBean;
+    private int cropMode = CropMode.NONE;
+    private volatile APageSizeLoader.PageSizeBean pageSizeBean;
+    private final Object documentLock = new Object();
+    private volatile int layoutVersion = 0;
     private final Handler.Callback mCallback = new Handler.Callback() {
         public boolean handleMessage(Message msg) {
             int what = msg.what;
@@ -247,9 +252,13 @@ public class DecodeServiceBase implements DecodeService {
     }
 
     public CodecDocument open(String path, boolean cachePage, boolean crop) {
+        return open(path, cachePage, crop ? CropMode.AUTO : CropMode.NONE);
+    }
+
+    public CodecDocument open(String path, boolean cachePage, int cropMode) {
         this.path = path;
         this.cachePage = cachePage;
-        this.crop = crop;
+        this.cropMode = cropMode;
         aPageList.clear();
         long start = System.currentTimeMillis();
         document = codecContext.openDocument(path);
@@ -259,30 +268,39 @@ public class DecodeServiceBase implements DecodeService {
         int count = document.getPageCount();
         cacheCoverIfNeeded();
         APageSizeLoader.PageSizeBean psb = APageSizeLoader.INSTANCE.loadPageSizeFromFile(count, path);
-        if (null != psb) {
+        if (null != psb && null != psb.getList()) {
+            List<APage> cached = psb.getList();
+            for (APage page : cached) {
+                page.applyCropMode(cropMode);
+            }
             pageSizeBean = psb;
-            aPageList.addAll(psb.getList());
-            if (crop && cachePage) {
+            pageSizeBean.setCrop(CropMode.INSTANCE.isEnabled(cropMode));
+            pageSizeBean.setCropMode(cropMode);
+            aPageList.addAll(cached);
+            if (cropMode == CropMode.AUTO && cachePage) {
                 createCropTasksForAllPages();
             }
             return document;
         } else {
             pageSizeBean = new APageSizeLoader.PageSizeBean();
+            pageSizeBean.setCrop(CropMode.INSTANCE.isEnabled(cropMode));
+            pageSizeBean.setCropMode(cropMode);
             pageSizeBean.setList(aPageList);
-            if (crop && cachePage) {
-                createCropTasksForAllPages();
-            }
         }
         try {
             for (int i = 0; i < count; i++) {
                 CodecPage codecPage = document.getPage(i);
                 APage aPage = new APage(i, codecPage.getWidth(), codecPage.getHeight(), 1f);
+                aPage.applyCropMode(cropMode);
                 aPageList.add(aPage);
                 codecPage.recycle();
             }
 
             if (cachePage) {
-                APageSizeLoader.INSTANCE.savePageSizeToFile(crop, path, aPageList);
+                APageSizeLoader.INSTANCE.savePageSizeToFile(cropMode, path, aPageList);
+            }
+            if (cropMode == CropMode.AUTO && cachePage) {
+                createCropTasksForAllPages();
             }
         } catch (Exception e) {
             Log.e(TAG, e.getMessage());
@@ -299,8 +317,140 @@ public class DecodeServiceBase implements DecodeService {
     }
 
     @Override
+    public int getCropMode() {
+        return cropMode;
+    }
+
+    @Override
+    public void applyManualCrop(Rect bounds) {
+        if (bounds == null || bounds.width() <= 0 || bounds.height() <= 0) {
+            return;
+        }
+        synchronized (documentLock) {
+            if (isRecycled) {
+                return;
+            }
+            cropMode = CropMode.MANUAL;
+            List<APage> list = aPageList;
+            for (APage page : list) {
+                int left = Math.max(0, Math.min(bounds.left, (int) page.getWidth()));
+                int top = Math.max(0, Math.min(bounds.top, (int) page.getHeight()));
+                int right = Math.max(left, Math.min(bounds.right, (int) page.getWidth()));
+                int bottom = Math.max(top, Math.min(bounds.bottom, (int) page.getHeight()));
+                if (right <= left || bottom <= top) {
+                    continue;
+                }
+                Rect pageBounds = new Rect(left, top, right, bottom);
+                page.setManualCropBounds(pageBounds);
+                page.applyCropMode(CropMode.MANUAL);
+            }
+            if (null != pageSizeBean) {
+                pageSizeBean.setCrop(true);
+                pageSizeBean.setCropMode(CropMode.MANUAL);
+            }
+            if (cachePage) {
+                APageSizeLoader.INSTANCE.savePageSizeToFile(cropMode, path, list);
+            }
+        }
+    }
+
+    @Override
+    public Bitmap renderPagePreview(int page, int maxSize) {
+        synchronized (documentLock) {
+            if (isRecycled || page < 0 || page >= aPageList.size() || document == null) {
+                return null;
+            }
+            APage aPage = aPageList.get(page);
+            CodecPage vuPage = getPage(page);
+            if (vuPage == null) {
+                return null;
+            }
+            if (vuPage.isRecycle()) {
+                vuPage.loadPage(page);
+            }
+            float pageWidth = aPage.getWidth(false);
+            float pageHeight = aPage.getHeight(false);
+            if (pageWidth <= 0f || pageHeight <= 0f) {
+                return null;
+            }
+            int outWidth;
+            int outHeight;
+            if (pageWidth >= pageHeight) {
+                outWidth = maxSize;
+                outHeight = Math.max(1, (int) (maxSize * pageHeight / pageWidth));
+            } else {
+                outHeight = maxSize;
+                outWidth = Math.max(1, (int) (maxSize * pageWidth / pageHeight));
+            }
+            float scale = outWidth / pageWidth;
+            return vuPage.renderBitmap(
+                    new Rect(0, 0, vuPage.getWidth(), vuPage.getHeight()),
+                    outWidth, outHeight, new RectF(0, 0, 1, 1), scale, false);
+        }
+    }
+
+    @Override
+    public boolean relayout(ReflowStyle style) {
+        if (!(document instanceof EpubDocument)) {
+            return false;
+        }
+        synchronized (documentLock) {
+            if (isRecycled || document == null) {
+                return false;
+            }
+            layoutVersion++;
+            int len = pages.size();
+            for (int i = 0; i < len; i++) {
+                SoftReference<CodecPage> reference = pages.valueAt(i);
+                CodecPage page = reference != null ? reference.get() : null;
+                if (page != null) {
+                    page.recycle();
+                }
+            }
+            pages.clear();
+            pageEvictionQueue.clear();
+            if (!((EpubDocument) document).applyReflowStyle(style)) {
+                return false;
+            }
+            int count = document.getPageCount();
+            List<APage> newList = new ArrayList<>(count);
+            try {
+                for (int i = 0; i < count; i++) {
+                    CodecPage codecPage = document.getPage(i);
+                    if (codecPage == null) {
+                        continue;
+                    }
+                    newList.add(new APage(i, codecPage.getWidth(), codecPage.getHeight(), 1f));
+                    codecPage.recycle();
+                }
+            } catch (Exception e) {
+                Log.e(TAG, String.format("relayout error:%s", e.getMessage()));
+                return false;
+            }
+            if (newList.isEmpty()) {
+                return false;
+            }
+            aPageList = newList;
+            APageSizeLoader.PageSizeBean bean = new APageSizeLoader.PageSizeBean();
+            bean.setList(newList);
+            bean.setCrop(CropMode.INSTANCE.isEnabled(cropMode));
+            bean.setCropMode(cropMode);
+            pageSizeBean = bean;
+            if (cachePage) {
+                APageSizeLoader.INSTANCE.savePageSizeToFile(cropMode, path, newList);
+            }
+            if (cropMode == CropMode.AUTO && cachePage) {
+                createCropTasksForAllPages();
+            }
+            return true;
+        }
+    }
+
+    @Override
     public void resetCrop() {
         for (var page : aPageList) {
+            page.setAutoCropBounds(null);
+            page.setManualCropBounds(null);
             page.setCropBounds(null);
         }
         APageSizeLoader.INSTANCE.deletePageSizeFromFile(path);
@@ -344,6 +494,7 @@ public class DecodeServiceBase implements DecodeService {
 
     public void decodePage(String decodeKey, PageTreeNode node, boolean crop, int pageNumber, final DecodeCallback decodeCallback, float zoom, RectF pageSliceBounds) {
         final DecodeTask decodeTask = new DecodeTask(node, crop, pageNumber, decodeCallback, zoom, decodeKey, pageSliceBounds, 0, 0f);
+        decodeTask.layoutVersion = layoutVersion;
         Message message = Message.obtain();
         message.obj = decodeTask;
         message.what = MSG_DECODE_START;
@@ -362,66 +513,81 @@ public class DecodeServiceBase implements DecodeService {
     }
 
     private void performDecode(DecodeTask task) throws IOException {
-        if (isRecycled || isTaskDead(task)) {
+        if (task.layoutVersion != layoutVersion) {
+            task.decodeCallback.decodeComplete(null, task.type == DecodeTask.TYPE_PAGE, task.decodeKey);
             return;
         }
-        CodecPage vuPage = getPage(task.pageNumber);
-        preloadNextPage(task.pageNumber);
-
-        if (vuPage.isRecycle()) {
-            vuPage.loadPage(task.pageNumber);
-        }
-
-        if (task.type == DecodeTask.TYPE_PAGE) {
-            decodeThumb(task, vuPage);
-            return;
-        }
-
-        //如果直接取,有可能在release池中,被换成其它的图片了
-        Bitmap bitmap = null;//BitmapCache.getInstance().removeNode(task.decodeKey);
-        if (null != bitmap) {
-            finishDecoding(task, bitmap);
-            return;
-        }
-        if (isTaskDead(task)) {
-            return;
-        }
-
-        APage aPage = aPageList.get(task.pageNumber);
-
-        if (null != task.node && task.node.page.links == null) {
-            task.node.page.links = vuPage.getPageLinks();
-        }
-
-        //Log.d(TAG, String.format("renderBitmap:%s, slice:%s, rect:%s", task.pageNumber, task.pageSliceBounds, rect));
-        Rect cropBounds;
-        if (task.crop) {
-            cropBounds = aPage.getCropBounds();
-            if (cropBounds == null) {
-                cropBounds = cropPage(vuPage);
-                aPage.setCropBounds(cropBounds);
-                //cropBounds = new Rect(0, 0, (int) aPage.getWidth(), (int) aPage.getHeight());
+        synchronized (documentLock) {
+            if (isRecycled || isTaskDead(task)) {
+                return;
             }
-        } else {
-            cropBounds = new Rect(0, 0, (int) aPage.getWidth(), (int) aPage.getHeight());
-        }
+            if (task.layoutVersion != layoutVersion
+                    || task.pageNumber < 0 || task.pageNumber >= aPageList.size()) {
+                task.decodeCallback.decodeComplete(null, task.type == DecodeTask.TYPE_PAGE, task.decodeKey);
+                return;
+            }
+            CodecPage vuPage = getPage(task.pageNumber);
+            preloadNextPage(task.pageNumber);
 
-        //scale需要在切边后计算,否则缩放值是不对
-        float scale = calculateScale(aPage, task.crop) * task.zoom;
-        Rect rect = getScaledSize(task, aPage, scale, task.crop);
-        bitmap = vuPage.renderBitmap(
-                cropBounds,
-                rect.width(), rect.height(), task.pageSliceBounds, scale, true);
-        //if (null != bitmap) {
-        //    BitmapCache.getInstance().addNodeBitmap(task.decodeKey, bitmap);
-        //}
-        if (isTaskDead(task)) {
-            //Log.d(TAG, "decode bitmap dead:" + task);
-            BitmapPool.getInstance().release(bitmap);
-            return;
-        }
+            if (vuPage.isRecycle()) {
+                vuPage.loadPage(task.pageNumber);
+            }
 
-        finishDecoding(task, bitmap);
+            if (task.type == DecodeTask.TYPE_PAGE) {
+                decodeThumb(task, vuPage);
+                return;
+            }
+
+            //如果直接取,有可能在release池中,被换成其它的图片了
+            Bitmap bitmap = null;//BitmapCache.getInstance().removeNode(task.decodeKey);
+            if (null != bitmap) {
+                finishDecoding(task, bitmap);
+                return;
+            }
+            if (isTaskDead(task)) {
+                return;
+            }
+
+            APage aPage = aPageList.get(task.pageNumber);
+
+            if (null != task.node && task.node.page.links == null) {
+                task.node.page.links = vuPage.getPageLinks();
+            }
+
+            //Log.d(TAG, String.format("renderBitmap:%s, slice:%s, rect:%s", task.pageNumber, task.pageSliceBounds, rect));
+            Rect cropBounds;
+            if (task.crop) {
+                cropBounds = aPage.getCropBounds();
+                if (cropBounds == null) {
+                    if (cropMode == CropMode.AUTO) {
+                        cropBounds = cropPage(vuPage);
+                        aPage.setAutoCropBounds(cropBounds);
+                        aPage.applyCropMode(CropMode.AUTO);
+                    } else {
+                        cropBounds = new Rect(0, 0, (int) aPage.getWidth(), (int) aPage.getHeight());
+                    }
+                }
+            } else {
+                cropBounds = new Rect(0, 0, (int) aPage.getWidth(), (int) aPage.getHeight());
+            }
+
+            //scale需要在切边后计算,否则缩放值是不对
+            float scale = calculateScale(aPage, task.crop) * task.zoom;
+            Rect rect = getScaledSize(task, aPage, scale, task.crop);
+            bitmap = vuPage.renderBitmap(
+                    cropBounds,
+                    rect.width(), rect.height(), task.pageSliceBounds, scale, true);
+            //if (null != bitmap) {
+            //    BitmapCache.getInstance().addNodeBitmap(task.decodeKey, bitmap);
+            //}
+            if (isTaskDead(task)) {
+                //Log.d(TAG, "decode bitmap dead:" + task);
+                BitmapPool.getInstance().release(bitmap);
+                return;
+            }
+
+            finishDecoding(task, bitmap);
+        }
     }
 
     private void decodeThumb(DecodeTask task, CodecPage vuPage) {
@@ -457,20 +623,40 @@ public class DecodeServiceBase implements DecodeService {
     }
 
     public Bitmap decodeThumb(int page) {
-        APage aPage = aPageList.get(page);
-        float scale = calculateScale(aPage, true) * 1;
-        CodecPage vuPage = getPage(page);
-        Rect rect = new Rect();
-        rect.right = getScaledWidth(aPage, scale, true);
-        rect.bottom = getScaledHeight(aPage, scale, true);
+        synchronized (documentLock) {
+            if (page < 0 || page >= aPageList.size()) {
+                return null;
+            }
+            APage aPage = aPageList.get(page);
+            boolean useCrop = CropMode.INSTANCE.isEnabled(cropMode);
+            float scale = calculateScale(aPage, useCrop) * 1;
+            CodecPage vuPage = getPage(page);
+            Rect rect = new Rect();
+            rect.right = getScaledWidth(aPage, scale, useCrop);
+            rect.bottom = getScaledHeight(aPage, scale, useCrop);
 
-        Rect cropBounds = cropPage(vuPage);
-        Bitmap thumb = vuPage.renderBitmap(
-                cropBounds,
-                rect.width(), rect.height(), new RectF(0, 0, 1.0f, 1.0f), scale, false);
+            Rect cropBounds;
+            if (useCrop) {
+                cropBounds = aPage.getCropBounds();
+                if (cropBounds == null) {
+                    if (cropMode == CropMode.AUTO) {
+                        cropBounds = cropPage(vuPage);
+                        aPage.setAutoCropBounds(cropBounds);
+                        aPage.applyCropMode(CropMode.AUTO);
+                    } else {
+                        cropBounds = new Rect(0, 0, (int) aPage.getWidth(), (int) aPage.getHeight());
+                    }
+                }
+            } else {
+                cropBounds = new Rect(0, 0, (int) aPage.getWidth(), (int) aPage.getHeight());
+            }
+            Bitmap thumb = vuPage.renderBitmap(
+                    cropBounds,
+                    rect.width(), rect.height(), new RectF(0, 0, 1.0f, 1.0f), scale, false);
 
-        //Log.d(TAG, String.format("decodeThumb:%s, %s-%s-%s", page, scale, cropBounds, rect));
-        return thumb;
+            //Log.d(TAG, String.format("decodeThumb:%s, %s-%s-%s", page, scale, cropBounds, rect));
+            return thumb;
+        }
     }
 
     Rect getScaledSize(final DecodeTask task, final APage vuPage, float scale, boolean crop) {
@@ -519,24 +705,30 @@ public class DecodeServiceBase implements DecodeService {
     }
 
     public CodecPage getPage(int pageIndex) {
-        if (null == pages.get(pageIndex) || pages.get(pageIndex).get() == null) {
-            pages.put(pageIndex, new SoftReference<>(document.getPage(pageIndex)));
-            pageEvictionQueue.remove(pageIndex);
-            pageEvictionQueue.offer(pageIndex);
-            if (pageEvictionQueue.size() > PAGE_POOL_SIZE) {
-                Integer evictedPageIndex = pageEvictionQueue.poll();
-                CodecPage evictedPage = pages.get(evictedPageIndex).get();
-                pages.remove(evictedPageIndex);
-                if (evictedPage != null) {
-                    evictedPage.recycle();
+        synchronized (documentLock) {
+            if (null == pages.get(pageIndex) || pages.get(pageIndex).get() == null) {
+                pages.put(pageIndex, new SoftReference<>(document.getPage(pageIndex)));
+                pageEvictionQueue.remove(pageIndex);
+                pageEvictionQueue.offer(pageIndex);
+                if (pageEvictionQueue.size() > PAGE_POOL_SIZE) {
+                    Integer evictedPageIndex = pageEvictionQueue.poll();
+                    CodecPage evictedPage = pages.get(evictedPageIndex).get();
+                    pages.remove(evictedPageIndex);
+                    if (evictedPage != null) {
+                        evictedPage.recycle();
+                    }
                 }
             }
+            return pages.get(pageIndex).get();
         }
-        return pages.get(pageIndex).get();
     }
 
     public APage getAPage(int pageIndex) {
-        return aPageList.get(pageIndex);
+        List<APage> list = aPageList;
+        if (pageIndex < 0 || pageIndex >= list.size()) {
+            return null;
+        }
+        return list.get(pageIndex);
     }
 
     public List<OutlineLink> getOutlines() {
@@ -549,36 +741,49 @@ public class DecodeServiceBase implements DecodeService {
 
     private void createCropTasksForAllPages() {
         cropTasks.clear();
-        for (int i = 0; i < aPageList.size(); i++) {
-            APage page = aPageList.get(i);
-            if (page.getCropBounds() == null) {
+        if (cropMode != CropMode.AUTO) {
+            return;
+        }
+        List<APage> list = aPageList;
+        for (int i = 0; i < list.size(); i++) {
+            APage page = list.get(i);
+            if (page.getAutoCropBounds() == null) {
                 String key = "";
-                cropTasks.add(new DecodeTask(null, true, page.index, null, 1f, key, null, 0, 1f));
+                DecodeTask cropTask = new DecodeTask(null, true, page.index, null, 1f, key, null, 0, 1f);
+                cropTask.layoutVersion = layoutVersion;
+                cropTasks.add(cropTask);
             }
         }
     }
 
     private void processCropTask(DecodeTask task) {
-        if (isRecycled) {
-            return;
-        }
-
-        CodecPage vuPage = getPage(task.pageNumber);
-        APage aPage = aPageList.get(task.pageNumber);
-        if (task.crop) {
-            Rect cropBounds = aPage.getCropBounds();
-            if (cropBounds == null) {
-                cropBounds = cropPage(vuPage);
-                aPage.setCropBounds(cropBounds);
-                //Log.d(TAG, String.format("processCropTask:%s, %s", task.pageNumber, cropBounds));
-            } else {
-                //Log.d(TAG, String.format("don't processCropTask:%s", task.pageNumber));
+        synchronized (documentLock) {
+            if (isRecycled || task.layoutVersion != layoutVersion || cropMode != CropMode.AUTO) {
+                return;
             }
-        }
-        if (cropTasks.isEmpty()) {
-            if (cachePage) {
-                Log.d(TAG, String.format("processCropTask.save:%s->%s", task.pageNumber, aPageList.size()));
-                APageSizeLoader.INSTANCE.savePageSizeToFile(this.crop, path, aPageList);
+            if (task.pageNumber < 0 || task.pageNumber >= aPageList.size()) {
+                return;
+            }
+
+            CodecPage vuPage = getPage(task.pageNumber);
+            APage aPage = aPageList.get(task.pageNumber);
+            if (task.crop) {
+                Rect cropBounds = aPage.getAutoCropBounds();
+                if (cropBounds == null) {
+                    cropBounds = cropPage(vuPage);
+                    aPage.setAutoCropBounds(cropBounds);
+                    //Log.d(TAG, String.format("processCropTask:%s, %s", task.pageNumber, cropBounds));
+                } else {
+                    //Log.d(TAG, String.format("don't processCropTask:%s", task.pageNumber));
+                }
+                aPage.applyCropMode(cropMode);
+            }
+            if (cropTasks.isEmpty()) {
+                if (cachePage) {
+                    List<APage> list = aPageList;
+                    Log.d(TAG, String.format("processCropTask.save:%s->%s", task.pageNumber, list.size()));
+                    APageSizeLoader.INSTANCE.savePageSizeToFile(cropMode, path, list);
+                }
             }
         }
     }
@@ -603,11 +808,19 @@ public class DecodeServiceBase implements DecodeService {
     }
 
     public int getPageWidth(int pageIndex, boolean crop) {
-        return (int) aPageList.get(pageIndex).getWidth(crop);
+        List<APage> list = aPageList;
+        if (pageIndex < 0 || pageIndex >= list.size()) {
+            return 0;
+        }
+        return (int) list.get(pageIndex).getWidth(crop);
     }
 
     public int getPageHeight(int pageIndex, boolean crop) {
-        return (int) aPageList.get(pageIndex).getHeight(crop);
+        List<APage> list = aPageList;
+        if (pageIndex < 0 || pageIndex >= list.size()) {
+            return 0;
+        }
+        return (int) list.get(pageIndex).getHeight(crop);
     }
 
     private void updateImage(final DecodeTask task, Bitmap bitmap) {
@@ -636,17 +849,19 @@ public class DecodeServiceBase implements DecodeService {
     }
 
     public int getPageCount() {
-        if (document == null) {
-            return 0;
+        synchronized (documentLock) {
+            if (document == null) {
+                return 0;
+            }
+            return document.getPageCount();
         }
-        return document.getPageCount();
     }
 
     public void recycle() {
         Log.d(TAG, String.format("recycle:%s-%s, %s", cachePage, path, aPageList));
 
         if (cachePage && !TextUtils.isEmpty(path) && aPageList != null && !aPageList.isEmpty()) {
-            APageSizeLoader.INSTANCE.savePageSizeToFile(this.crop, path, aPageList);
+            APageSizeLoader.INSTANCE.savePageSizeToFile(cropMode, path, aPageList);
         }
 
         if (null != mHandler) {

@@ -168,6 +168,16 @@
     <string name="menu_font_face">Font Face</string>
     <string name="menu_line_space">Line Space</string>
     <string name="menu_word_space">Word Space</string>
+    <string name="crop_none">No Crop</string>
+    <string name="crop_auto">Auto Crop</string>
+    <string name="crop_manual">Manual Crop</string>
+    <string name="manual_crop_coords">Left %1$d  Top %2$d  Right %3$d  Bottom %4$d</string>
+    <string name="epub_style_title">Reading Style</string>
+    <string name="epub_style_font">Font</string>
+    <string name="epub_style_font_default">Default</string>
+    <string name="epub_style_font_size">Font Size</string>
+    <string name="epub_style_font_weight">Font Weight</string>
+    <string name="epub_style_margin">Page Margin</string>
     <string name="menu_font_color">Font Color</string>
     <string name="menu_font_bg">Background</string>
     <string name="menu_font_fg">Forground</string>

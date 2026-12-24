@@ -3,6 +3,7 @@ package cn.archko.pdf.core.common
 import android.text.TextUtils
 import android.util.Log
 import cn.archko.pdf.core.entity.APage
+import cn.archko.pdf.core.entity.CropMode
 import cn.archko.pdf.core.utils.FileUtils
 import cn.archko.pdf.core.utils.StreamUtils
 import org.json.JSONArray
@@ -66,12 +67,20 @@ object APageSizeLoader {
         file: File,
         list: List<APage>,
     ) {
+        savePageSizeToFile(if (crop) CropMode.AUTO else CropMode.NONE, file, list)
+    }
+
+    fun savePageSizeToFile(
+        cropMode: Int,
+        file: File,
+        list: List<APage>,
+    ) {
         var saveFile = File(
             //FileUtils.getExternalCacheDir(App.instance).path
             FileUtils.getStorageDirPath() + "/amupdf"
                     + File.separator + "page" + File.separator + file.nameWithoutExtension + ".json"
         )
-        val content = toJson(crop, file.length(), list)
+        val content = toJson(cropMode, file.length(), list)
         StreamUtils.saveStringToFile(content, saveFile)
     }
 
@@ -81,13 +90,21 @@ object APageSizeLoader {
         path: String,
         list: List<APage>,
     ) {
+        savePageSizeToFile(if (crop) CropMode.AUTO else CropMode.NONE, path, list)
+    }
+
+    fun savePageSizeToFile(
+        cropMode: Int,
+        path: String,
+        list: List<APage>,
+    ) {
         val file = File(path)
         var saveFile = File(
             //FileUtils.getExternalCacheDir(App.instance).path
             FileUtils.getStorageDirPath() + "/amupdf"
                     + File.separator + "page" + File.separator + file.nameWithoutExtension + ".json"
         )
-        val content = toJson(crop, file.length(), list)
+        val content = toJson(cropMode, file.length(), list)
         StreamUtils.saveStringToFile(content, saveFile)
     }
 
@@ -103,8 +120,18 @@ object APageSizeLoader {
         }
         val pageSizeBean = PageSizeBean()
         val list = fromJson(ja)
+        val crop = jo.optBoolean("crop")
+        val cropMode = if (jo.has("cropMode")) {
+            jo.optInt("cropMode")
+        } else if (crop) {
+            CropMode.AUTO
+        } else {
+            CropMode.NONE
+        }
+        list.forEach { it.applyCropMode(cropMode) }
         pageSizeBean.List = list
-        pageSizeBean.crop = jo.optBoolean("crop")
+        pageSizeBean.crop = crop
+        pageSizeBean.cropMode = cropMode
         return pageSizeBean
     }
 
@@ -116,10 +143,11 @@ object APageSizeLoader {
         return list
     }
 
-    private fun toJson(crop: Boolean, fileSize: Long, list: List<APage>): String {
+    private fun toJson(cropMode: Int, fileSize: Long, list: List<APage>): String {
         val jo = JSONObject()
         try {
-            jo.put("crop", crop)
+            jo.put("crop", CropMode.isEnabled(cropMode))
+            jo.put("cropMode", cropMode)
             jo.put("filesize", fileSize)
             jo.put("pagesize", toJsons(list))
         } catch (e: Exception) {
@@ -150,6 +178,7 @@ object APageSizeLoader {
     class PageSizeBean {
         var List: List<APage>? = null
         var crop = false
+        var cropMode: Int = CropMode.NONE
         var fileSize = 0L
     }
 }

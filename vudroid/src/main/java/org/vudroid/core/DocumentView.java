@@ -54,6 +54,7 @@ public class DocumentView extends View implements ZoomListener {
     private final List<Page> lastPages = new ArrayList<>();
     private boolean isInitialized = false;
     private int pageToGoTo = -1;
+    private float reloadProgress = -1f;
     private int xToScroll;
     private int yToScroll;
     private final Flinger scroller;
@@ -393,6 +394,78 @@ public class DocumentView extends View implements ZoomListener {
             init();
             updatePageVisibility();
         });
+    }
+
+    public float getReadingProgress() {
+        if (!isInitialized || pages.size() == 0) {
+            return 0f;
+        }
+        if (oriention == HORIZONTAL) {
+            if (widthAccum <= 0f) {
+                return 0f;
+            }
+            return Math.max(0f, Math.min(1f, getScrollX() / widthAccum));
+        }
+        if (heightAccum <= 0f) {
+            return 0f;
+        }
+        return Math.max(0f, Math.min(1f, getScrollY() / heightAccum));
+    }
+
+    public void reloadPages(float progress) {
+        stopScroller();
+        for (int i = 0; i < pages.size(); i++) {
+            Page page = pages.valueAt(i);
+            if (page != null) {
+                page.recycle();
+            }
+        }
+        pages.clear();
+        lastPages.clear();
+        xToScroll = 0;
+        yToScroll = 0;
+        pageToGoTo = 0;
+        isInitialized = false;
+        reloadProgress = progress;
+        cacheGeneration = CACHE_GENERATION.incrementAndGet();
+        BitmapCache.getInstance().clear();
+        post(() -> {
+            init();
+            if (isInitialized && reloadProgress >= 0f) {
+                goToProgress(reloadProgress);
+                reloadProgress = -1f;
+            }
+            updatePageVisibility();
+            invalidate();
+        });
+    }
+
+    private void goToProgress(float progress) {
+        if (pages.size() == 0) {
+            return;
+        }
+        float value = Math.max(0f, Math.min(1f, progress));
+        if (oriention == HORIZONTAL) {
+            int targetX = (int) (value * widthAccum);
+            for (int i = 0; i < pages.size(); i++) {
+                Page page = pages.valueAt(i);
+                if (page.bounds.right > targetX || i == pages.size() - 1) {
+                    goToPageImpl(i);
+                    scrollTo(targetX, getScrollY());
+                    return;
+                }
+            }
+        } else {
+            int targetY = (int) (value * heightAccum);
+            for (int i = 0; i < pages.size(); i++) {
+                Page page = pages.valueAt(i);
+                if (page.bounds.bottom > targetY || i == pages.size() - 1) {
+                    goToPageImpl(i);
+                    scrollTo(getScrollX(), targetY);
+                    return;
+                }
+            }
+        }
     }
 
     public void goToPage(int toPage) {

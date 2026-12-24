@@ -19,6 +19,8 @@ public interface PageControllerListener {
 
     void toggleCrop();
 
+    void onCropModeSelected(int mode);
+
     void toggleTts();
 
     void setSelection(boolean selection);

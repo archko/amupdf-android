@@ -1,13 +1,18 @@
 package cn.archko.pdf.controller;
 
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
 import cn.archko.pdf.R;
+import cn.archko.pdf.core.entity.CropMode;
 import cn.archko.pdf.core.entity.DrawType;
 import cn.archko.pdf.core.entity.PathConfig;
 import cn.archko.pdf.core.utils.FileUtils;
@@ -244,7 +249,7 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         } else if (R.id.imageButton == id) {
             controllerListener.toggleReflowImage();
         } else if (R.id.autoCropButton == id) {
-            controllerListener.toggleCrop();
+            showCropMenu();
         } else if (R.id.ttsButton == id) {
             controllerListener.toggleTts();
         } else if (R.id.oriButton == id) {
@@ -300,6 +305,40 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         } else if (R.id.drawRedoButton == id) {
             controllerListener.redoDraw();
         }
+    }
+
+    private void showCropMenu() {
+        final View contextView = autoCropButton;
+        View content = LayoutInflater.from(contextView.getContext())
+                .inflate(R.layout.popup_crop_mode, null, false);
+        int popupWidth = (int) (172f * contextView.getResources().getDisplayMetrics().density);
+        final PopupWindow popup = new PopupWindow(content,
+                popupWidth, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        popup.setOutsideTouchable(true);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setElevation(8f * contextView.getResources().getDisplayMetrics().density);
+
+        int current = docViewModel.getCropMode();
+        content.findViewById(R.id.crop_check_none)
+                .setVisibility(current == CropMode.NONE ? View.VISIBLE : View.INVISIBLE);
+        content.findViewById(R.id.crop_check_auto)
+                .setVisibility(current == CropMode.AUTO ? View.VISIBLE : View.INVISIBLE);
+        content.findViewById(R.id.crop_check_manual)
+                .setVisibility(current == CropMode.MANUAL ? View.VISIBLE : View.INVISIBLE);
+
+        content.findViewById(R.id.crop_item_none).setOnClickListener(v -> {
+            popup.dismiss();
+            controllerListener.onCropModeSelected(CropMode.NONE);
+        });
+        content.findViewById(R.id.crop_item_auto).setOnClickListener(v -> {
+            popup.dismiss();
+            controllerListener.onCropModeSelected(CropMode.AUTO);
+        });
+        content.findViewById(R.id.crop_item_manual).setOnClickListener(v -> {
+            popup.dismiss();
+            controllerListener.onCropModeSelected(CropMode.MANUAL);
+        });
+        popup.showAsDropDown(autoCropButton, 0, 0);
     }
 
     @Override

@@ -1,23 +1,15 @@
 package cn.archko.pdf.controller
 
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
 import android.widget.RelativeLayout
 import androidx.fragment.app.FragmentActivity
-import cn.archko.pdf.R
 import cn.archko.pdf.core.common.AnnotationManager
-import cn.archko.pdf.core.App.Companion.instance
-import cn.archko.pdf.core.common.APageSizeLoader
+import cn.archko.pdf.core.common.AppExecutors.Companion.instance
 import cn.archko.pdf.core.common.Logcat
-import cn.archko.pdf.core.utils.Utils
+import cn.archko.pdf.core.utils.FontCSSGenerator
 import cn.archko.pdf.listeners.AViewController
 import cn.archko.pdf.listeners.OutlineListener
 import cn.archko.pdf.viewmodel.DocViewModel
-import com.google.android.material.slider.Slider
 import kotlinx.coroutines.CoroutineScope
-import org.vudroid.core.codec.CodecDocument
-import org.vudroid.epub.codec.EpubDocument
 
 /**
  * epub的controller,有字体调整需求.
@@ -45,58 +37,51 @@ class AEpubViewController(
 ),
     OutlineListener, AViewController {
 
-    private var mStyleControls: View? = null
-    private var fontSlider: Slider? = null
-
-    private fun initStyleControls() {
-        pageController?.hide()
-        if (null == mStyleControls) {
-            mStyleControls = LayoutInflater.from(context).inflate(R.layout.epub_style, null, false)
-            fontSlider = mStyleControls!!.findViewById(R.id.font_slider)
-            val def = EpubDocument.getFontSize(mPath).toInt()
-            fontSlider?.apply {
-                valueFrom = 20f
-                valueTo = 90f
-                value = def.toFloat()
-            }
-
-            val lp = RelativeLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
-            mControllerLayout.addView(mStyleControls, lp)
-        }
-        fontSlider?.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
-            override fun onStartTrackingTouch(slider: Slider) {
-            }
-
-            override fun onStopTrackingTouch(slider: Slider) {
-                applyFontSize(slider.value)
-            }
-        })
-    }
-
-    private fun applyFontSize(newSize: Float) {
-        val def = EpubDocument.getFontSize(mPath)
-        if (def != newSize) {
-            EpubDocument.setFontSize(mPath, newSize)
-            val w = Utils.getScreenWidthPixelWithOrientation(instance)
-            val h = Utils.getScreenHeightPixelWithOrientation(instance)
-            Logcat.d(String.format("applyFontSize:%s, %s, %s", newSize, w, h))
-            decodeService?.resetCrop()
-            controllerListener?.reloadDoc()
-        }
-    }
-
-    override fun doLoadDoc(pageSizeBean: APageSizeLoader.PageSizeBean, document: CodecDocument) {
-        super.doLoadDoc(pageSizeBean, document)
-
-        initStyleControls()
-    }
+    private var relayoutBusy = false
+    private var pendingRelayout = false
 
     override fun selectFont() {
-        decodeService?.resetCrop()
-        controllerListener?.reloadDoc()
+        requestReflowStyle()
+    }
+
+    private fun requestReflowStyle() {
+        if (relayoutBusy) {
+            pendingRelayout = true
+            return
+        }
+        relayoutBusy = true
+        val style = FontCSSGenerator.getReflowStyle()
+        val progress = documentView.getReadingProgress()
+        instance.diskIO().execute {
+            val ok = decodeService?.relayout(style) ?: false
+            instance.mainThread().execute {
+                if (ok) {
+                    applyRelayoutResult(progress)
+                } else {
+                    Logcat.e("AEpubViewController", "relayout failed")
+                }
+                if (pendingRelayout) {
+                    pendingRelayout = false
+                    relayoutBusy = false
+                    requestReflowStyle()
+                } else {
+                    relayoutBusy = false
+                }
+            }
+        }
+    }
+
+    private fun applyRelayoutResult(progress: Float) {
+        val list = decodeService?.pageSizeBean?.List ?: return
+        if (list.isEmpty()) {
+            return
+        }
+        mPageSizes = list
+        val count = list.size
+        val pos = (progress * count).toInt().coerceIn(0, count - 1)
+        docViewModel.setPageCount(count)
+        docViewModel.setCurrentPage(pos)
+        documentView.reloadPages(progress)
+        pageController?.update(count, pos)
     }
 }

@@ -19,6 +19,7 @@ import cn.archko.pdf.core.common.PdfOptionRepository
 import cn.archko.pdf.core.common.TtsHelper
 import cn.archko.pdf.core.entity.APage
 import cn.archko.pdf.core.entity.BookProgress
+import cn.archko.pdf.core.entity.CropMode
 import cn.archko.pdf.core.entity.PathConfig
 import cn.archko.pdf.core.entity.ReflowBean
 import cn.archko.pdf.core.entity.TtsBean
@@ -48,7 +49,7 @@ open class ANormalViewController(
     protected var context: FragmentActivity,
     private val scope: CoroutineScope,
     protected val mControllerLayout: RelativeLayout,
-    private var docViewModel: DocViewModel,
+    protected var docViewModel: DocViewModel,
     private var mPath: String,
     var annotationManager: AnnotationManager? = null,
     protected var pageController: IPageController?,
@@ -56,6 +57,7 @@ open class ANormalViewController(
 ) :
     OutlineListener, AViewController {
     private var crop: Boolean = true
+    protected var cropMode: Int = CropMode.NONE
 
     protected lateinit var documentView: DocumentView
     private lateinit var frameLayout: RelativeLayout
@@ -65,7 +67,7 @@ open class ANormalViewController(
 
     private lateinit var currentPageModel: CurrentPageModel
 
-    private var mPageSizes: List<APage>? = null
+    protected var mPageSizes: List<APage>? = null
     private var scrollOrientation = LinearLayoutManager.VERTICAL
     private var isDocLoaded: Boolean = false
     protected var document: CodecDocument? = null
@@ -163,7 +165,7 @@ open class ANormalViewController(
     fun loadDocument() {
         instance.diskIO().execute {
             try {
-                document = decodeService!!.open(mPath, true, crop)
+                document = decodeService!!.open(mPath, true, cropMode)
             } catch (_: Exception) {
             }
             instance.mainThread().execute {
@@ -185,7 +187,8 @@ open class ANormalViewController(
 
     override fun init() {
         Logcat.d("init:")
-        crop = docViewModel.checkCrop()
+        cropMode = docViewModel.getCropMode()
+        crop = CropMode.isEnabled(cropMode)
 
         gotoPage(docViewModel.getCurrentPage())
 
@@ -193,7 +196,7 @@ open class ANormalViewController(
     }
 
     open fun doLoadDoc(pageSizeBean: APageSizeLoader.PageSizeBean, document: CodecDocument) {
-        Logcat.d("doLoadDoc:${pageSizeBean.crop}, ${pageSizeBean.List!!.size}")
+        Logcat.d("doLoadDoc:${pageSizeBean.cropMode}, ${pageSizeBean.List!!.size}")
         this.mPageSizes = pageSizeBean.List!!
         if (null == mPageSizes) {
             return
@@ -285,6 +288,7 @@ open class ANormalViewController(
 
     override fun setCrop(crop: Boolean) {
         this.crop = crop
+        cropMode = if (crop) CropMode.AUTO else CropMode.NONE
     }
 
     override fun getCrop(): Boolean {

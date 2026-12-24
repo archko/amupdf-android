@@ -38,6 +38,10 @@ class APage {
     var cropBounds: Rect? = null
         private set
 
+    var autoCropBounds: Rect? = null
+
+    var manualCropBounds: Rect? = null
+
     constructor() {}
     constructor(pageNumber: Int, width: Float, height: Float, zoom: Float) {
         index = pageNumber
@@ -62,9 +66,23 @@ class APage {
 
     fun setCropBounds(cropBounds: Rect?) {
         this.cropBounds = cropBounds
-        cropBounds?.run {
+        if (cropBounds != null && width > 0f) {
             cropScale = cropBounds.width() / width
+        } else {
+            cropScale = 1.0f
         }
+    }
+
+    fun selectCropBounds(mode: Int): Rect? {
+        return when (mode) {
+            CropMode.AUTO -> autoCropBounds
+            CropMode.MANUAL -> manualCropBounds ?: autoCropBounds
+            else -> null
+        }
+    }
+
+    fun applyCropMode(mode: Int) {
+        setCropBounds(selectCropBounds(mode))
     }
 
     fun getCropWidth(): Int {
@@ -82,7 +100,7 @@ class APage {
     }
 
     override fun toString(): String {
-        return "APage(index=$index, width=$width, height=$height, zoom=$zoom, cropScale=$cropScale, cropBounds=$cropBounds)"
+        return "APage(index=$index, width=$width, height=$height, zoom=$zoom, cropScale=$cropScale, cropBounds=$cropBounds, autoCropBounds=$autoCropBounds, manualCropBounds=$manualCropBounds)"
     }
 
     override fun equals(other: Any?): Boolean {
@@ -122,11 +140,19 @@ class APage {
                 jo.put("height", aPage.height.toDouble())
                 jo.put("zoom", aPage.zoom.toDouble())
                 //jo.put("scale", aPage.scale.toDouble())
-                if (aPage.cropBounds != null) {
-                    jo.put("cbleft", aPage.cropBounds!!.left)
-                    jo.put("cbtop", aPage.cropBounds!!.top)
-                    jo.put("cbright", aPage.cropBounds!!.right)
-                    jo.put("cbbottom", aPage.cropBounds!!.bottom)
+                val autoBounds = aPage.autoCropBounds
+                    ?: if (aPage.manualCropBounds == null) aPage.cropBounds else null
+                if (autoBounds != null) {
+                    jo.put("cbleft", autoBounds.left)
+                    jo.put("cbtop", autoBounds.top)
+                    jo.put("cbright", autoBounds.right)
+                    jo.put("cbbottom", autoBounds.bottom)
+                }
+                if (aPage.manualCropBounds != null) {
+                    jo.put("mbleft", aPage.manualCropBounds!!.left)
+                    jo.put("mbtop", aPage.manualCropBounds!!.top)
+                    jo.put("mbright", aPage.manualCropBounds!!.right)
+                    jo.put("mbbottom", aPage.manualCropBounds!!.bottom)
                 }
             } catch (e: JSONException) {
                 e.printStackTrace()
@@ -147,7 +173,16 @@ class APage {
             val cbright = jo.optInt("cbright")
             val cbbottom = jo.optInt("cbbottom")
             if (cbright > 0 && cbbottom > 0) {
-                aPage.cropBounds = Rect(cbleft, cbtop, cbright, cbbottom)
+                val autoBounds = Rect(cbleft, cbtop, cbright, cbbottom)
+                aPage.autoCropBounds = autoBounds
+                aPage.setCropBounds(autoBounds)
+            }
+            val mbleft = jo.optInt("mbleft")
+            val mbtop = jo.optInt("mbtop")
+            val mbright = jo.optInt("mbright")
+            val mbbottom = jo.optInt("mbbottom")
+            if (mbright > 0 && mbbottom > 0) {
+                aPage.manualCropBounds = Rect(mbleft, mbtop, mbright, mbbottom)
             }
             return aPage
         }

@@ -304,7 +304,7 @@ public class Page {
         }
     }
 
-    private void recycle() {
+    void recycle() {
         stopDecodingThisNode();
         setBitmap(null);
         releaseTiles();

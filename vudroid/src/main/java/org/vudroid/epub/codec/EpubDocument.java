@@ -33,6 +33,23 @@ public class EpubDocument extends PdfDocument {
         FontCSSGenerator.INSTANCE.setFontFace(name);
     }
 
+    public boolean applyReflowStyle(ReflowStyle style) {
+        Document doc = getDocument();
+        if (doc == null || !doc.isReflowable()) {
+            return false;
+        }
+        String css = FontCSSGenerator.INSTANCE.generateReflowCSS(style);
+        Logcat.d("应用自定义CSS", css);
+        doc.style(true, css);
+        int w = Utils.getScreenWidthPixelWithOrientation(App.Companion.getInstance());
+        int h = Utils.getScreenHeightPixelWithOrientation(App.Companion.getInstance());
+        float fontSize = style.getFontSize() > 0f
+                ? style.getFontSize() : FontCSSGenerator.INSTANCE.getDefFontSize();
+        System.out.printf("relayout w:%s, h:%s, font:%s%n", w, h, fontSize);
+        doc.layout(w, h, fontSize);
+        return true;
+    }
+
     public static EpubDocument openDocument(String fname, String pwd) {
         EpubDocument epubDocument = new EpubDocument();
         Document document = null;

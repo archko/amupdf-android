@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -51,12 +52,14 @@ import cn.archko.pdf.core.common.PdfOptionRepository
 import cn.archko.pdf.core.common.SensorHelper
 import cn.archko.pdf.core.common.StatusBarHelper
 import cn.archko.pdf.core.entity.BookProgress
+import cn.archko.pdf.core.entity.CropMode
 import cn.archko.pdf.core.entity.PathConfig
 import cn.archko.pdf.core.entity.ReflowBean
 import cn.archko.pdf.core.listeners.DataListener
 import cn.archko.pdf.core.utils.Utils
 import cn.archko.pdf.dialogs.AIPageDialog
 import cn.archko.pdf.dialogs.DrawConfigDialog
+import cn.archko.pdf.dialogs.ManualCropDialog
 import cn.archko.pdf.dialogs.SelectionDialog
 import cn.archko.pdf.fragments.BookmarkEditDialog
 import cn.archko.pdf.fragments.OutlineTabFragment
@@ -75,6 +78,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.vudroid.core.DecodeService
 import org.vudroid.core.codec.OutlineLink
 import vn.chungha.flowbus.busEvent
 
@@ -438,7 +442,12 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
 
         if (viewMode != ViewMode.REFLOW && viewMode != ViewMode.REFLOW_SCAN) {
             if (forceCropParam > -1) {
-                docViewModel.storeCrop(forceCropParam == 1)
+                val mode = when (forceCropParam) {
+                    1 -> CropMode.AUTO
+                    2 -> CropMode.MANUAL
+                    else -> CropMode.NONE
+                }
+                docViewModel.storeCropMode(mode)
             }
         }
 
@@ -621,6 +630,10 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
 
         override fun toggleCrop() {
             this@AMuPDFRecyclerViewActivity.toggleCrop()
+        }
+
+        override fun onCropModeSelected(mode: Int) {
+            this@AMuPDFRecyclerViewActivity.onCropModeSelected(mode)
         }
 
         override fun showOutline() {
@@ -850,18 +863,46 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
 
     private fun toggleCrop() {
         val prefCrop = !docViewModel.checkCrop()
+        onCropModeSelected(if (prefCrop) CropMode.AUTO else CropMode.NONE)
+    }
+
+    private fun onCropModeSelected(mode: Int) {
         val flag = viewMode == ViewMode.REFLOW || viewMode == ViewMode.REFLOW_SCAN
-        if (!flag) {
-            viewController?.notifyDataSetChanged()
-            if (prefCrop) {
-                viewMode = ViewMode.CROP
-            } else {
-                viewMode = ViewMode.NORMAL
-            }
-            docViewModel.storeCrop(prefCrop)
-            applyViewMode(getCurrentPos())
-            setReflowButton(docViewModel.getReflow())
+        if (flag) {
+            return
         }
+        val currentMode = docViewModel.getCropMode()
+        if (mode != CropMode.MANUAL && mode == currentMode) {
+            return
+        }
+        val pos = getCurrentPos()
+        val decodeService = (viewController as? ANormalViewController)?.decodeService
+        if (mode == CropMode.MANUAL) {
+            val hasManual = decodeService?.pageSizeBean?.List?.any { it.manualCropBounds != null } == true
+            if (currentMode == CropMode.MANUAL || !hasManual) {
+                showManualCropDialog(pos, decodeService)
+                return
+            }
+        }
+        docViewModel.storeCropMode(mode)
+        viewMode = if (CropMode.isEnabled(mode)) ViewMode.CROP else ViewMode.NORMAL
+        applyViewMode(pos)
+        setReflowButton(docViewModel.getReflow())
+    }
+
+    private fun showManualCropDialog(pos: Int, decodeService: DecodeService?) {
+        val ds = decodeService ?: return
+        val aPage = ds.getAPage(pos) ?: return
+        ManualCropDialog()
+            .withPage(aPage, ds)
+            .withListener { rect: Rect ->
+                ds.applyManualCrop(rect)
+                docViewModel.storeCropMode(CropMode.MANUAL)
+                viewMode = ViewMode.CROP
+                applyViewMode(getCurrentPos())
+                setReflowButton(docViewModel.getReflow())
+            }
+            .show(supportFragmentManager, "ManualCropDialog")
     }
 
     private fun ai() {

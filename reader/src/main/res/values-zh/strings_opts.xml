@@ -132,6 +132,16 @@
     <string name="menu_font_face">字体</string>
     <string name="menu_line_space">行间距</string>
     <string name="menu_word_space">字间距</string>
+    <string name="crop_none">无切边</string>
+    <string name="crop_auto">自动切边</string>
+    <string name="crop_manual">手动切边</string>
+    <string name="manual_crop_coords">左 %1$d  上 %2$d  右 %3$d  下 %4$d</string>
+    <string name="epub_style_title">阅读样式</string>
+    <string name="epub_style_font">字体</string>
+    <string name="epub_style_font_default">默认</string>
+    <string name="epub_style_font_size">字体大小</string>
+    <string name="epub_style_font_weight">字体粗细</string>
+    <string name="epub_style_margin">页边距</string>
     <string name="menu_font_color">字体颜色</string>
     <string name="menu_font_bg">背景</string>
     <string name="menu_font_fg">前景</string>
