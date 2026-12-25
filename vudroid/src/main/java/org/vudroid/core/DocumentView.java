@@ -59,7 +59,8 @@ public class DocumentView extends View implements ZoomListener {
     private int yToScroll;
     private final Flinger scroller;
     DecodingProgressModel progressModel;
-    private RectF viewRect;
+    private final RectF viewRect = new RectF();
+    private boolean viewRectValid;
     private RectF viewRectForPage;
     private boolean inZoom;
     private MultiTouchZoom multiTouchZoom;
@@ -72,6 +73,9 @@ public class DocumentView extends View implements ZoomListener {
     private int cacheGeneration = CACHE_GENERATION.incrementAndGet();
     private final Rect clipRect = new Rect();
     private boolean invalidateScheduled;
+    private boolean fullInvalidatePending;
+    private boolean hasPendingInvalidateRect;
+    private final Rect pendingInvalidateRect = new Rect();
 
     AnnotationManager annotationManager = null;
     private boolean selection;
@@ -101,7 +105,7 @@ public class DocumentView extends View implements ZoomListener {
 
     private final GestureDetector mGestureDetector;
     boolean crop = false;
-    private final DocViewListener docViewListener;
+    private DocViewListener docViewListener;
     private int speakingPage = -1;
 
     float widthAccum = 0;
@@ -316,20 +320,43 @@ public class DocumentView extends View implements ZoomListener {
         pageToGoTo = -1;
     }
 
+    private boolean viewportUpdatePosted;
+
+    private int lastNotifiedPage = -1;
+    private final List<Page> visiblePagesScratch = new ArrayList<>();
+
+    private final Runnable viewportUpdateRunnable = () -> {
+        viewportUpdatePosted = false;
+        updateCurrentPageNotification();
+        updatePageVisibility();
+    };
+
+    private void updateCurrentPageNotification() {
+        int page = getCurrentPage();
+        if (page != lastNotifiedPage) {
+            lastNotifiedPage = page;
+            if (docViewListener != null) {
+                docViewListener.setCurrentPage(page);
+            }
+        }
+    }
+
+    private void scheduleViewportUpdate() {
+        if (!viewportUpdatePosted) {
+            viewportUpdatePosted = true;
+            postOnAnimation(viewportUpdateRunnable);
+        }
+    }
+
     @Override
     protected void onScrollChanged(int l, int t, int oldl, int oldt) {
         super.onScrollChanged(l, t, oldl, oldt);
-        // bounds could be not updated
+
         if (inZoom) {
             return;
         }
-        // on scrollChanged can be called from scrollTo just after new layout applied so we should wait for relayout
-        currentPageChanged();
-        post(this::updatePageVisibility);
-    }
 
-    private void currentPageChanged() {
-        post(() -> docViewListener.setCurrentPage(getCurrentPage()));
+        scheduleViewportUpdate();
     }
 
     private void updatePageVisibility() {
@@ -337,36 +364,40 @@ public class DocumentView extends View implements ZoomListener {
         if (!isInitialized || pages.size() == 0) {
             return;
         }
-        List<Page> visibleList = new ArrayList<>();
+
+        List<Page> visibleList = visiblePagesScratch;
+        visibleList.clear();
 
         int currentPage = binarySearchCurrentPage();
         if (currentPage == -1) {
             currentPage = 0;
         }
 
-        // 向前遍历直到遇到不可见页
+        // 只收集可见页面
         for (int i = currentPage; i >= 0; i--) {
             Page page = pages.valueAt(i);
             if (page.isVisible()) {
                 visibleList.add(0, page);
-                page.updateVisibility();
             } else {
                 break;
             }
         }
 
-        // 向后遍历直到遇到不可见页
         for (int i = currentPage + 1; i < pages.size(); i++) {
             Page page = pages.valueAt(i);
             if (page.isVisible()) {
                 visibleList.add(page);
-                page.updateVisibility();
             } else {
                 break;
             }
         }
 
-        // 处理从可见变为不可见的页面
+        // 可见页在滚动时需要持续更新 tile 窗口
+        for (Page page : visibleList) {
+            page.updateVisibility();
+        }
+
+        // 更新离开可见范围的页面
         for (Page page : lastPages) {
             if (!visibleList.contains(page)) {
                 page.updateVisibility();
@@ -378,12 +409,11 @@ public class DocumentView extends View implements ZoomListener {
     }
 
     public void commitZoom() {
-        Page page;
-        for (int i = 0; i < pages.size(); i++) {
-            page = pages.valueAt(i);
-            page.invalidate();
-        }
         inZoom = false;
+        if (!isInitialized) {
+            return;
+        }
+        updatePageVisibility();
     }
 
     public void showDocument(boolean crop) {
@@ -789,20 +819,21 @@ public class DocumentView extends View implements ZoomListener {
         } catch (Exception ignored) {
 
         }
-        viewRect = null;
+        viewRectValid = false;
         viewRectForPage = null;
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        viewRect = null;
+        viewRectValid = false;
         viewRectForPage = null;
     }
 
     RectF getViewRect() {
-        if (viewRect == null) {
-            viewRect = new RectF(getScrollX(), getScrollY(), getScrollX() + getWidth(), getScrollY() + getHeight());
+        if (!viewRectValid) {
+            viewRect.set(getScrollX(), getScrollY(), getScrollX() + getWidth(), getScrollY() + getHeight());
+            viewRectValid = true;
         }
         return viewRect;
     }
@@ -838,13 +869,22 @@ public class DocumentView extends View implements ZoomListener {
     /**
      * 解码完成/缓存命中后请求重绘。
      *
-     * 这里必须使用整视图重绘：带矩形的 invalidate 坐标是内容坐标，框架内部还会
-     * 再减去 scroll，之前手动减去 scroll 会导致翻页后脏矩形被平移出屏幕，表现为
-     * 只有缩略图、滑动一下才出现高清图。
+     * 传入的是文档内容坐标，按当前 scroll 转成 view 本地坐标后只重绘可见脏区域；
+     * 不可见区域的 tile 完成时不触发重绘，多个 tile 的脏矩形在 UI 线程合并。
      */
     void postInvalidateNode(Rect docRect) {
-        //解码线程也会调用,这里不做跨线程的可见性判断,直接合并成一次整视图重绘。
+        //解码线程也会调用,这里只做脏矩形合并,不访问 View 的 scroll 状态。
         synchronized (this) {
+            if (docRect == null) {
+                fullInvalidatePending = true;
+            } else if (!fullInvalidatePending) {
+                if (!hasPendingInvalidateRect) {
+                    pendingInvalidateRect.set(docRect);
+                    hasPendingInvalidateRect = true;
+                } else {
+                    pendingInvalidateRect.union(docRect);
+                }
+            }
             if (invalidateScheduled) {
                 return;
             }
@@ -865,10 +905,53 @@ public class DocumentView extends View implements ZoomListener {
     private final Runnable invalidateRunnable = new Runnable() {
         @Override
         public void run() {
+            boolean full;
+            boolean hasRect = false;
+            final Rect dirty = new Rect();
             synchronized (DocumentView.this) {
                 invalidateScheduled = false;
+                full = fullInvalidatePending;
+                fullInvalidatePending = false;
+                if (hasPendingInvalidateRect) {
+                    dirty.set(pendingInvalidateRect);
+                    pendingInvalidateRect.setEmpty();
+                    hasPendingInvalidateRect = false;
+                    hasRect = true;
+                }
             }
-            postInvalidateOnAnimation();
+            if (full) {
+                postInvalidateOnAnimation();
+                return;
+            }
+            if (!hasRect) {
+                return;
+            }
+            dirty.offset(-getScrollX(), -getScrollY());
+            int width = getWidth();
+            int height = getHeight();
+            if (dirty.right <= 0 || dirty.left >= width || dirty.bottom <= 0 || dirty.top >= height) {
+                return;
+            }
+            if (dirty.left < 0) {
+                dirty.left = 0;
+            }
+            if (dirty.top < 0) {
+                dirty.top = 0;
+            }
+            if (dirty.right > width) {
+                dirty.right = width;
+            }
+            if (dirty.bottom > height) {
+                dirty.bottom = height;
+            }
+            if (dirty.left >= dirty.right || dirty.top >= dirty.bottom) {
+                return;
+            }
+            if ((long) dirty.width() * dirty.height() * 2 >= (long) width * height) {
+                postInvalidateOnAnimation();
+            } else {
+                postInvalidateOnAnimation(dirty.left, dirty.top, dirty.right, dirty.bottom);
+            }
         }
     };
 
@@ -924,7 +1007,10 @@ public class DocumentView extends View implements ZoomListener {
         float scrollScaleRatio = getScrollScaleRatio();
         invalidatePageSizes();
         invalidateScroll(scrollScaleRatio);
-        commitZoom();
+        inZoom = false;
+        if (isInitialized) {
+            scheduleViewportUpdate();
+        }
     }
 
     void invalidatePageSizes() {
@@ -938,7 +1024,7 @@ public class DocumentView extends View implements ZoomListener {
             for (int i = 0; i < pages.size(); i++) {
                 Page page = pages.get(i);
                 float pageWidth = page.getPageWidth(height, zoom);
-                page.setBounds(new RectF(widthAccum, 0, widthAccum + pageWidth, height * zoom));
+                page.setBounds(widthAccum, 0, widthAccum + pageWidth, height * zoom);
                 widthAccum += pageWidth;
             }
         } else {
@@ -948,7 +1034,7 @@ public class DocumentView extends View implements ZoomListener {
             for (int i = 0; i < pages.size(); i++) {
                 Page page = pages.get(i);
                 float pageHeight = page.getPageHeight(width, zoom);
-                page.setBounds(new RectF(0, heightAccum, width * zoom, heightAccum + pageHeight));
+                page.setBounds(0, heightAccum, width * zoom, heightAccum + pageHeight);
                 heightAccum += pageHeight;
             }
         }
@@ -1173,6 +1259,9 @@ public class DocumentView extends View implements ZoomListener {
         updatePageSearchBox();
     }
 
+    private float dragRemainderX;
+    private float dragRemainderY;
+
     private class MySimpleOnGestureListener extends GestureDetector.SimpleOnGestureListener {
 
         @Override
@@ -1213,8 +1302,12 @@ public class DocumentView extends View implements ZoomListener {
 
         public boolean onDown(MotionEvent ev) {
             ignoreNextTap = false;
+
+            dragRemainderX = 0f;
+            dragRemainderY = 0f;
+
             stopScroller();
-            return false;
+            return true;
         }
 
         public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
@@ -1229,7 +1322,20 @@ public class DocumentView extends View implements ZoomListener {
 
         public boolean onScroll(MotionEvent ev, MotionEvent e2, float distanceX, float distanceY) {
             ignoreNextTap = false;
-            scrollBy((int) distanceX, (int) distanceY);
+
+            float dx = distanceX + dragRemainderX;
+            float dy = distanceY + dragRemainderY;
+
+            int ix = (int) dx;
+            int iy = (int) dy;
+
+            dragRemainderX = dx - ix;
+            dragRemainderY = dy - iy;
+
+            if (ix != 0 || iy != 0) {
+                scrollBy(ix, iy);
+            }
+
             return true;
         }
 
@@ -1606,20 +1712,29 @@ public class DocumentView extends View implements ZoomListener {
 
         @Override
         public void run() {
-            //新的滑动/惯性已经接管scroller时,旧的回调直接退出,避免同一帧被推进两次
             if (mCurrentFlingRunnable != this) {
                 return;
             }
-            if (scroller.isFinished()) {
-                return;
-            }
 
-            if (scroller.computeScrollOffset()) {
-                scrollTo(scroller.getCurrX(), scroller.getCurrY());
-                //postInvalidate();
+            // 不要先调用 isFinished()。
+            // computeScrollOffset 必须有机会提交最后一帧。
+            boolean more = scroller.computeScrollOffset();
 
-                // Post On animation
-                postOnAnimation(this);
+            if (more) {
+                scrollTo(
+                    scroller.getCurrX(),
+                    scroller.getCurrY()
+                );
+
+                if (!scroller.isFinished()) {
+                    postOnAnimation(this);
+                } else if (mCurrentFlingRunnable == this) {
+                    mCurrentFlingRunnable = null;
+                }
+            } else {
+                if (mCurrentFlingRunnable == this) {
+                    mCurrentFlingRunnable = null;
+                }
             }
         }
     }

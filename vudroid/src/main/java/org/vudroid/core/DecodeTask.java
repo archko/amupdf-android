@@ -17,6 +17,7 @@ public class DecodeTask {
     public final RectF pageSliceBounds;
     public boolean crop = true;
     public int dpi = 0;
+    public int priority = 0;
     public final float fontSize;
     public float wordSpacing = -0.2f;
     public int layoutVersion = 0;

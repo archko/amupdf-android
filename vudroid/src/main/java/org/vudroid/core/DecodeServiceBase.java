@@ -122,9 +122,14 @@ public class DecodeServiceBase implements DecodeService {
             }
             if (selectTask == null) {
                 if (!nodeTasks.isEmpty()) {
-                    Map.Entry<String, DecodeTask> next = nodeTasks.entrySet().iterator().next();
-                    if (null != next) {
-                        selectTask = next.getValue();
+                    DecodeTask best = null;
+                    for (DecodeTask task : nodeTasks.values()) {
+                        if (best == null || task.priority < best.priority) {
+                            best = task;
+                        }
+                    }
+                    if (best != null) {
+                        selectTask = best;
                         nodeTasks.remove(selectTask.decodeKey);
                     }
                 }
@@ -502,6 +507,7 @@ public class DecodeServiceBase implements DecodeService {
 
     public void decodePage(String decodeKey, PageTreeNode node, boolean crop, int pageNumber, final DecodeCallback decodeCallback, float zoom, RectF pageSliceBounds) {
         final DecodeTask decodeTask = new DecodeTask(node, crop, pageNumber, decodeCallback, zoom, decodeKey, pageSliceBounds, 0, 0f);
+        decodeTask.priority = node != null ? node.getDecodePriority() : 0;
         decodeTask.layoutVersion = layoutVersion;
         Message message = Message.obtain();
         message.obj = decodeTask;

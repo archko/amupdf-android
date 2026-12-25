@@ -30,6 +30,9 @@ public class BitmapCache {
     public static void setMaxMemory(float maxMemory) {
         MAX_PAGE_SIZE_IN_BYTES = (int) (maxMemory * 0.3);
         MAX_NODE_SIZE_IN_BYTES = (int) (maxMemory - MAX_PAGE_SIZE_IN_BYTES);
+        BitmapCache cache = Factory.instance;
+        cache.pageCache.setMaxByte(MAX_PAGE_SIZE_IN_BYTES);
+        cache.nodeCache.setMaxByte(MAX_NODE_SIZE_IN_BYTES);
     }
 
     private InnerCache pageCache;
@@ -73,11 +76,11 @@ public class BitmapCache {
     /**
      * 页面缩略图的缓存大小,通常按页面高宽的1/4,如果页面非常大,比如4000,那么缓存能存10多屏
      */
-    private static int MAX_PAGE_SIZE_IN_BYTES = 160 * 1024 * 1024;
+    private static int MAX_PAGE_SIZE_IN_BYTES = 64 * 1024 * 1024;
     /**
      * 节点的缓存,平均一个1080*2240的屏幕上的node需要2419200*4,大约8mb多点,32m可以缓存几个屏幕
      */
-    private static int MAX_NODE_SIZE_IN_BYTES = 36 * 1024 * 1024;
+    private static int MAX_NODE_SIZE_IN_BYTES = 64 * 1024 * 1024;
 
     private static class InnerCache {
         private int maxByte = MAX_PAGE_SIZE_IN_BYTES;
@@ -93,6 +96,15 @@ public class BitmapCache {
 
         public InnerCache(int maxByte) {
             this.maxByte = maxByte;
+        }
+
+        public void setMaxByte(int maxByte) {
+            synchronized (this) {
+                this.maxByte = maxByte;
+                while (!bitmapLinkedMap.isEmpty() && mPoolSizeInBytes > maxByte) {
+                    removeLast();
+                }
+            }
         }
 
         @Nullable
@@ -115,31 +127,6 @@ public class BitmapCache {
                 }
                 missCount++;
             }
-
-        /*Bitmap createdValue = create(key);
-        if (createdValue == null) {
-            return null;
-        }
-
-        synchronized (this) {
-            createCount++;
-            mapValue = map.put(key, createdValue);
-
-            if (mapValue != null) {
-                // There was a conflict so undo that last put
-                map.put(key, mapValue);
-            } else {
-                //size += safeSizeOf(key, createdValue);
-            }
-        }
-
-        if (mapValue != null) {
-            entryRemoved(false, key, createdValue, mapValue);
-            return mapValue;
-        } else {
-            trimToSize(maxSize);
-            return createdValue;
-        }*/
             return null;
         }
 
@@ -154,11 +141,12 @@ public class BitmapCache {
 
             Bitmap previous;
             synchronized (this) {
-                while (mPoolSizeInBytes > maxByte) {
+                int valueBytes = value.getByteCount();
+                while (!bitmapLinkedMap.isEmpty() && mPoolSizeInBytes + valueBytes > maxByte) {
                     removeLast();
                 }
 
-                mPoolSizeInBytes += value.getByteCount();
+                mPoolSizeInBytes += valueBytes;
 
                 putCount++;
                 previous = bitmapLinkedMap.put(key, value);
