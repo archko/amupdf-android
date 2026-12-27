@@ -1,5 +1,7 @@
 package org.vudroid.core;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Canvas;
@@ -12,16 +14,22 @@ import android.graphics.Path;
 import android.graphics.PointF;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.SparseArray;
 import android.view.GestureDetector;
 import android.view.KeyEvent;
+import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
+import android.widget.TextView;
+import android.widget.Toast;
 
+import org.vudroid.R;
 import org.vudroid.core.codec.SearchResult;
 import org.vudroid.core.events.ZoomListener;
 import org.vudroid.core.models.CurrentPageModel;
@@ -82,12 +90,31 @@ public class DocumentView extends View implements ZoomListener {
     private boolean draw;
 
     // 选择模式相关状态
+    private static final int SELECTION_DRAG_NONE = 0;
+    private static final int SELECTION_DRAG_NEW = 1;
+    private static final int SELECTION_DRAG_START = 2;
+    private static final int SELECTION_DRAG_END = 3;
+    private static final float SELECTION_HANDLE_ANGLE = 28f;
+
     private boolean isSelecting = false;
+    private int selectionDragMode = SELECTION_DRAG_NONE;
     private Page selectedPage = null;
-    private float selectionStartX, selectionStartY;
-    private float selectionEndX, selectionEndY;
+    // 选择区间的两个锚点，页面原始坐标
     private float pageSelectionStartX, pageSelectionStartY;
     private float pageSelectionEndX, pageSelectionEndY;
+    private final List<RectF> activePageSelectionRects = new ArrayList<>();
+    private final List<RectF> activeSelectionRects = new ArrayList<>();
+    private final PointF selectionStartHandleTip = new PointF();
+    private final PointF selectionEndHandleTip = new PointF();
+    private boolean hasSelectionHandles = false;
+    private String currentSelectedText = "";
+
+    private Path selectionHandlePath;
+    private Paint selectionHandlePaint;
+    private Paint selectionHandleStrokePaint;
+    private float selectionHandleRadius;
+
+    private PopupWindow selectionPopup;
 
     // 缩放结束后忽略紧接着的一次单击,避免松手被当成点击而跳页
     private boolean ignoreNextTap = false;
@@ -97,7 +124,6 @@ public class DocumentView extends View implements ZoomListener {
     private Page drawingPage = null;
     private final List<PointF> drawingPoints = new ArrayList<>();
     private Paint drawingPaint;
-    private Paint selectionRectPaint;
     private final Path drawPath = new Path();
     private final PointF drawPoint = new PointF();
     private final PointF drawPoint2 = new PointF();
@@ -127,6 +153,7 @@ public class DocumentView extends View implements ZoomListener {
 
     public void setOriention(int oriention) {
         if (this.oriention != oriention) {
+            clearSelectionState();
             pageToGoTo = getCurrentPage();
             this.oriention = oriention;
             zoomModel.setZoom(1f);
@@ -143,6 +170,7 @@ public class DocumentView extends View implements ZoomListener {
 
     public void setCrop(boolean crop) {
         if (this.crop != crop) {
+            clearSelectionState();
             this.crop = crop;
             invalidateCacheGeneration();
             isInitialized = false;
@@ -197,11 +225,31 @@ public class DocumentView extends View implements ZoomListener {
             }
         }
 
-        isSelecting = false;
+        clearSelectionState();
         isDrawing = false;
-        selectedPage = null;
         drawingPage = null;
         drawingPoints.clear();
+    }
+
+    private void clearSelectionState() {
+        dismissSelectionToolbar();
+        if (selectedPage != null) {
+            selectedPage.clearTextSelection();
+        }
+        selectedPage = null;
+        activePageSelectionRects.clear();
+        activeSelectionRects.clear();
+        selectionStartHandleTip.set(0f, 0f);
+        selectionEndHandleTip.set(0f, 0f);
+        hasSelectionHandles = false;
+        currentSelectedText = "";
+        isSelecting = false;
+        selectionDragMode = SELECTION_DRAG_NONE;
+    }
+
+    private void clearSelection() {
+        clearSelectionState();
+        invalidate();
     }
 
     private void initDrawingPaint() {
@@ -658,6 +706,7 @@ public class DocumentView extends View implements ZoomListener {
         if (!isInitialized) {
             return;
         }
+        clearSelectionState();
         final float ratio = newZoom / oldZoom;
         invalidatePageSizes();
         scrollTo((int) ((getScrollX() + getWidth() / 2f) * ratio - getWidth() / 2f), (int) ((getScrollY() + getHeight() / 2f) * ratio - getHeight() / 2f));
@@ -718,7 +767,7 @@ public class DocumentView extends View implements ZoomListener {
     }
 
     private boolean handleSelectionTouch(MotionEvent ev) {
-        int action = ev.getAction();
+        int action = ev.getActionMasked();
         float x = ev.getX();
         float y = ev.getY();
 
@@ -728,8 +777,9 @@ public class DocumentView extends View implements ZoomListener {
             case MotionEvent.ACTION_MOVE:
                 return handleSelectionMove(x, y);
             case MotionEvent.ACTION_UP:
+                return handleSelectionUp(false);
             case MotionEvent.ACTION_CANCEL:
-                return handleSelectionUp();
+                return handleSelectionUp(true);
         }
         return true;
     }
@@ -814,10 +864,15 @@ public class DocumentView extends View implements ZoomListener {
 
     @Override
     public void scrollTo(int x, int y) {
+        int oldScrollX = getScrollX();
+        int oldScrollY = getScrollY();
         try {
             super.scrollTo(Math.min(Math.max(x, getLeftLimit()), getRightLimit()), Math.min(Math.max(y, getTopLimit()), getBottomLimit()));
         } catch (Exception ignored) {
 
+        }
+        if (oldScrollX != getScrollX() || oldScrollY != getScrollY()) {
+            dismissSelectionToolbar();
         }
         viewRectValid = false;
         viewRectForPage = null;
@@ -826,8 +881,15 @@ public class DocumentView extends View implements ZoomListener {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        clearSelectionState();
         viewRectValid = false;
         viewRectForPage = null;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        dismissSelectionToolbar();
+        super.onDetachedFromWindow();
     }
 
     RectF getViewRect() {
@@ -1363,94 +1425,379 @@ public class DocumentView extends View implements ZoomListener {
 
     // 选择模式处理方法
     private boolean handleSelectionDown(float x, float y) {
+        if (hasSelectionHandles && selectedPage != null) {
+            float contentX = x + getScrollX();
+            float contentY = y + getScrollY();
+            float startDistance = distanceToSelectionHandle(selectionStartHandleTip, true, contentX, contentY);
+            float endDistance = distanceToSelectionHandle(selectionEndHandleTip, false, contentX, contentY);
+            float hitRadius = 24f * getResources().getDisplayMetrics().density;
+            boolean hitsStart = startDistance <= hitRadius;
+            boolean hitsEnd = endDistance <= hitRadius;
+            if (hitsStart || hitsEnd) {
+                boolean dragStart = hitsStart && (!hitsEnd || startDistance <= endDistance);
+                dismissSelectionToolbar();
+                isSelecting = true;
+                selectionDragMode = dragStart ? SELECTION_DRAG_START : SELECTION_DRAG_END;
+                Log.d(TAG, "按住选择水滴: " + (dragStart ? "起点" : "终点"));
+                return true;
+            }
+        }
+
         Page page = getEventPageFromScreen(x, y);
         if (page != null) {
+            clearSelectionState();
             isSelecting = true;
+            selectionDragMode = SELECTION_DRAG_NEW;
             selectedPage = page;
-            selectionStartX = x;
-            selectionStartY = y;
-            selectionEndX = x;
-            selectionEndY = y;
-
-            // 使用Page的screenToPagePoint方法获取页面原始坐标
-            // 注意：需要将屏幕坐标转换为相对于文档内容的坐标
-            float screenX = x + getScrollX();
-            float screenY = y + getScrollY();
-            PointF pagePoint = page.screenToPagePoint(screenX, screenY);
+            PointF pagePoint = touchToPagePoint(page, x, y);
             pageSelectionStartX = pagePoint.x;
             pageSelectionStartY = pagePoint.y;
-            pageSelectionEndX = pageSelectionStartX;
-            pageSelectionEndY = pageSelectionStartY;
+            pageSelectionEndX = pagePoint.x;
+            pageSelectionEndY = pagePoint.y;
+            page.clearTextSelection();
 
             Log.d(TAG, String.format("开始选择: 页面%d, 屏幕坐标(%.1f, %.1f), 页面原始坐标(%.1f, %.1f)",
                     page.index, x, y, pageSelectionStartX, pageSelectionStartY));
             invalidate();
             return true;
         }
+
+        if (selectedPage != null || hasSelectionHandles) {
+            clearSelection();
+        }
         return false;
     }
 
     private boolean handleSelectionMove(float x, float y) {
-        if (isSelecting && selectedPage != null) {
-            selectionEndX = x;
-            selectionEndY = y;
+        if (!isSelecting || selectedPage == null || selectionDragMode == SELECTION_DRAG_NONE) {
+            return false;
+        }
 
-            float screenX = x + getScrollX();
-            float screenY = y + getScrollY();
-            PointF pagePoint = selectedPage.screenToPagePoint(screenX, screenY);
+        PointF pagePoint = touchToPagePoint(selectedPage, x, y);
+        if (selectionDragMode == SELECTION_DRAG_START) {
+            pageSelectionStartX = pagePoint.x;
+            pageSelectionStartY = pagePoint.y;
+        } else {
             pageSelectionEndX = pagePoint.x;
             pageSelectionEndY = pagePoint.y;
+        }
 
-            if (decodeService != null) {
-                List<RectF> selectionRects = decodeService.getTextSelectionRects(
-                        selectedPage.index,
-                        pageSelectionStartX, pageSelectionStartY,
-                        pageSelectionEndX, pageSelectionEndY
-                );
+        updateSelectionRectsForPage();
+        if (selectionDragMode == SELECTION_DRAG_START || selectionDragMode == SELECTION_DRAG_END) {
+            boolean swapped = normalizeSelectionAnchors();
+            if (swapped) {
+                selectionDragMode = selectionDragMode == SELECTION_DRAG_START
+                        ? SELECTION_DRAG_END : SELECTION_DRAG_START;
+            }
+        }
 
-                if (selectionRects != null) {
-                    // 将页面坐标的矩形转换为屏幕坐标
-                    List<RectF> screenRects = new ArrayList<>();
-                    for (RectF pageRect : selectionRects) {
-                        RectF screenRect = selectedPage.getPageRegion(selectedPage.bounds, pageRect);
-                        screenRects.add(screenRect);
-                    }
-                    selectedPage.setSelectionRects(screenRects);
+        invalidate();
+        return true;
+    }
+
+    private boolean handleSelectionUp(boolean cancelled) {
+        if (!isSelecting || selectedPage == null) {
+            isSelecting = false;
+            selectionDragMode = SELECTION_DRAG_NONE;
+            return false;
+        }
+
+        int dragMode = selectionDragMode;
+        isSelecting = false;
+        selectionDragMode = SELECTION_DRAG_NONE;
+
+        if (cancelled && dragMode == SELECTION_DRAG_NEW) {
+            clearSelection();
+            return true;
+        }
+
+        normalizeSelectionAnchors();
+        if (!activeSelectionRects.isEmpty() && decodeService != null) {
+            currentSelectedText = decodeService.getSelectedText(
+                    selectedPage.index,
+                    pageSelectionStartX, pageSelectionStartY,
+                    pageSelectionEndX, pageSelectionEndY
+            );
+        } else {
+            currentSelectedText = "";
+        }
+
+        if (TextUtils.isEmpty(currentSelectedText)) {
+            clearSelection();
+            return true;
+        }
+
+        Log.d(TAG, String.format("结束选择: 页面%d, 选择区域(%.1f, %.1f) -> (%.1f, %.1f), 选中文本: %s",
+                selectedPage.index, pageSelectionStartX, pageSelectionStartY,
+                pageSelectionEndX, pageSelectionEndY, currentSelectedText));
+
+        invalidate();
+        showSelectionToolbar();
+        return true;
+    }
+
+    private PointF touchToPagePoint(Page page, float x, float y) {
+        PointF pagePoint = page.screenToPagePoint(x + getScrollX(), y + getScrollY());
+        if (decodeService != null) {
+            APage aPage = decodeService.getAPage(page.index);
+            if (aPage != null) {
+                float width = aPage.getWidth(false);
+                float height = aPage.getHeight(false);
+                if (width > 0f) {
+                    pagePoint.x = Math.max(0f, Math.min(width, pagePoint.x));
+                }
+                if (height > 0f) {
+                    pagePoint.y = Math.max(0f, Math.min(height, pagePoint.y));
                 }
             }
+        }
+        return pagePoint;
+    }
 
-            //Log.d(TAG, String.format("更新选择: 页面%d, 屏幕坐标(%.1f, %.1f), 页面原始坐标(%.1f, %.1f)",
-            //        selectedPage.index, x, y, pageSelectionEndX, pageSelectionEndY));
+    private void updateSelectionRectsForPage() {
+        activePageSelectionRects.clear();
+        activeSelectionRects.clear();
+        hasSelectionHandles = false;
+        if (selectedPage == null || decodeService == null) {
+            if (selectedPage != null) {
+                selectedPage.setSelectionRects(activeSelectionRects);
+            }
+            return;
+        }
 
-            invalidate();
+        List<RectF> pageRects = decodeService.getTextSelectionRects(
+                selectedPage.index,
+                pageSelectionStartX, pageSelectionStartY,
+                pageSelectionEndX, pageSelectionEndY
+        );
+        if (pageRects != null && !pageRects.isEmpty()) {
+            for (RectF pageRect : pageRects) {
+                if (pageRect == null) {
+                    continue;
+                }
+                RectF pageCopy = new RectF(pageRect);
+                activePageSelectionRects.add(pageCopy);
+                RectF contentRect = selectedPage.getPageRegion(selectedPage.bounds, new RectF(pageCopy));
+                activeSelectionRects.add(contentRect);
+            }
+        }
+
+        selectedPage.setSelectionRects(activeSelectionRects);
+        updateSelectionHandlePositions();
+    }
+
+    private void updateSelectionHandlePositions() {
+        if (activeSelectionRects.isEmpty()) {
+            hasSelectionHandles = false;
+            return;
+        }
+        RectF first = activeSelectionRects.get(0);
+        RectF last = activeSelectionRects.get(activeSelectionRects.size() - 1);
+        selectionStartHandleTip.set(first.left, first.bottom);
+        selectionEndHandleTip.set(last.right, last.bottom);
+        hasSelectionHandles = true;
+    }
+
+    /**
+     * 保证 pageSelectionStart 对应文本顺序的起点，pageSelectionEnd 对应终点。
+     * 拖动水滴越过另一侧时返回 true。
+     */
+    private boolean normalizeSelectionAnchors() {
+        if (activePageSelectionRects.isEmpty()) {
+            return false;
+        }
+        RectF first = activePageSelectionRects.get(0);
+        RectF last = activePageSelectionRects.get(activePageSelectionRects.size() - 1);
+        boolean shouldSwap;
+        if (first == last) {
+            shouldSwap = pageSelectionStartX > pageSelectionEndX;
+        } else {
+            float startToFirst = distancePointToRect(pageSelectionStartX, pageSelectionStartY, first);
+            float endToLast = distancePointToRect(pageSelectionEndX, pageSelectionEndY, last);
+            float endToFirst = distancePointToRect(pageSelectionEndX, pageSelectionEndY, first);
+            float startToLast = distancePointToRect(pageSelectionStartX, pageSelectionStartY, last);
+            shouldSwap = (endToFirst + startToLast) < (startToFirst + endToLast);
+        }
+
+        if (shouldSwap) {
+            float tmpX = pageSelectionStartX;
+            float tmpY = pageSelectionStartY;
+            pageSelectionStartX = pageSelectionEndX;
+            pageSelectionStartY = pageSelectionEndY;
+            pageSelectionEndX = tmpX;
+            pageSelectionEndY = tmpY;
             return true;
         }
         return false;
     }
 
-    private boolean handleSelectionUp() {
-        if (isSelecting && selectedPage != null) {
-            String selectedText = null;
-            if (decodeService != null) {
-                selectedText = decodeService.getSelectedText(
-                        selectedPage.index,
-                        pageSelectionStartX, pageSelectionStartY,
-                        pageSelectionEndX, pageSelectionEndY
-                );
-                docViewListener.selectedText(selectedText);
-            }
-
-            Log.d(TAG, String.format("结束选择: 页面%d, 选择区域(%.1f, %.1f) -> (%.1f, %.1f), 选中文本: %s",
-                    selectedPage.index, selectionStartX, selectionStartY, selectionEndX, selectionEndY,
-                    selectedText != null ? selectedText : "null"));
-
-            // 重置选择状态
-            isSelecting = false;
-            selectedPage = null;
-            invalidate();
-            return true;
+    private float distancePointToRect(float x, float y, RectF rect) {
+        float dx = 0f;
+        if (x < rect.left) {
+            dx = rect.left - x;
+        } else if (x > rect.right) {
+            dx = x - rect.right;
         }
-        return false;
+        float dy = 0f;
+        if (y < rect.top) {
+            dy = rect.top - y;
+        } else if (y > rect.bottom) {
+            dy = y - rect.bottom;
+        }
+        return (float) Math.hypot(dx, dy);
+    }
+
+    private void initSelectionHandlePaint() {
+        if (selectionHandlePath != null) {
+            return;
+        }
+        float density = getResources().getDisplayMetrics().density;
+        selectionHandleRadius = 6.5f * density;
+        float r = selectionHandleRadius;
+        selectionHandlePath = new Path();
+        selectionHandlePath.moveTo(0f, 0f);
+        selectionHandlePath.cubicTo(-r * 0.15f, r * 0.65f, -r, r * 0.85f, -r, r * 1.6f);
+        selectionHandlePath.cubicTo(-r, r * 2.2f, -r * 0.55f, r * 2.65f, 0f, r * 2.65f);
+        selectionHandlePath.cubicTo(r * 0.55f, r * 2.65f, r, r * 2.2f, r, r * 1.6f);
+        selectionHandlePath.cubicTo(r, r * 0.85f, r * 0.15f, r * 0.65f, 0f, 0f);
+        selectionHandlePath.close();
+
+        selectionHandlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        selectionHandlePaint.setStyle(Paint.Style.FILL);
+        selectionHandlePaint.setColor(Color.rgb(47, 128, 237));
+
+        selectionHandleStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        selectionHandleStrokePaint.setStyle(Paint.Style.STROKE);
+        selectionHandleStrokePaint.setStrokeWidth(1.2f * density);
+        selectionHandleStrokePaint.setColor(Color.argb(204, 255, 255, 255));
+    }
+
+    private float distanceToSelectionHandle(PointF tip, boolean isStart, float x, float y) {
+        initSelectionHandlePaint();
+        float distance = (float) Math.hypot(x - tip.x, y - tip.y);
+        double radians = Math.toRadians(isStart ? SELECTION_HANDLE_ANGLE : -SELECTION_HANDLE_ANGLE);
+        float localY = selectionHandleRadius * 1.65f;
+        float bulbX = tip.x - (float) (Math.sin(radians) * localY);
+        float bulbY = tip.y + (float) (Math.cos(radians) * localY);
+        float bulbDistance = (float) Math.hypot(x - bulbX, y - bulbY);
+        return Math.min(distance, bulbDistance);
+    }
+
+    private void drawSelectionHandles(Canvas canvas) {
+        if (!hasSelectionHandles) {
+            return;
+        }
+        initSelectionHandlePaint();
+        drawSingleSelectionHandle(canvas, selectionStartHandleTip, true);
+        drawSingleSelectionHandle(canvas, selectionEndHandleTip, false);
+    }
+
+    private void drawSingleSelectionHandle(Canvas canvas, PointF tip, boolean isStart) {
+        canvas.save();
+        canvas.translate(tip.x, tip.y);
+        canvas.rotate(isStart ? SELECTION_HANDLE_ANGLE : -SELECTION_HANDLE_ANGLE);
+        canvas.drawPath(selectionHandlePath, selectionHandlePaint);
+        canvas.drawPath(selectionHandlePath, selectionHandleStrokePaint);
+        canvas.restore();
+    }
+
+    private void showSelectionToolbar() {
+        if (TextUtils.isEmpty(currentSelectedText) || !hasSelectionHandles
+                || getWidth() <= 0 || getHeight() <= 0) {
+            return;
+        }
+        Context context = getContext();
+        if (context == null) {
+            return;
+        }
+        dismissSelectionToolbar();
+
+        View content = LayoutInflater.from(context).inflate(R.layout.popup_text_selection, null);
+        TextView copyButton = content.findViewById(R.id.btn_selection_copy);
+        TextView cancelButton = content.findViewById(R.id.btn_selection_cancel);
+        copyButton.setOnClickListener(v -> copySelectedText());
+        cancelButton.setOnClickListener(v -> clearSelection());
+
+        int widthSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        int heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        content.measure(widthSpec, heightSpec);
+        int popupWidth = content.getMeasuredWidth();
+        int popupHeight = content.getMeasuredHeight();
+
+        PopupWindow popup = new PopupWindow(content, popupWidth, popupHeight, false);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        popup.setClippingEnabled(false);
+        popup.setElevation(6f * getResources().getDisplayMetrics().density);
+        selectionPopup = popup;
+        showSelectionToolbarAt(popup, popupWidth, popupHeight);
+    }
+
+    private void showSelectionToolbarAt(PopupWindow popup, int popupWidth, int popupHeight) {
+        if (activeSelectionRects.isEmpty()) {
+            return;
+        }
+        float left = Float.MAX_VALUE;
+        float top = Float.MAX_VALUE;
+        float right = -Float.MAX_VALUE;
+        float bottom = -Float.MAX_VALUE;
+        for (RectF rect : activeSelectionRects) {
+            left = Math.min(left, rect.left);
+            top = Math.min(top, rect.top);
+            right = Math.max(right, rect.right);
+            bottom = Math.max(bottom, rect.bottom);
+        }
+
+        float density = getResources().getDisplayMetrics().density;
+        float margin = 8f * density;
+        float localLeft = left - getScrollX();
+        float localRight = right - getScrollX();
+        float localTop = top - getScrollY();
+        float localBottom = bottom - getScrollY();
+
+        float x = (localLeft + localRight) / 2f - popupWidth / 2f;
+        float maxX = Math.max(margin, getWidth() - popupWidth - margin);
+        x = Math.max(margin, Math.min(x, maxX));
+
+        float y = localTop - popupHeight - margin;
+        if (y < margin) {
+            y = localBottom + margin;
+        }
+        float maxY = Math.max(margin, getHeight() - popupHeight - margin);
+        if (y > maxY) {
+            y = maxY;
+        }
+        if (y < margin) {
+            y = margin;
+        }
+
+        popup.showAsDropDown(this, Math.round(x), Math.round(y - getHeight()));
+    }
+
+    private void dismissSelectionToolbar() {
+        PopupWindow popup = selectionPopup;
+        selectionPopup = null;
+        if (popup != null) {
+            try {
+                if (popup.isShowing()) {
+                    popup.dismiss();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void copySelectedText() {
+        String text = currentSelectedText;
+        if (!TextUtils.isEmpty(text)) {
+            Context context = getContext();
+            ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("selected_text", text));
+                Toast.makeText(context, R.string.selection_copied, Toast.LENGTH_SHORT).show();
+            }
+        }
+        clearSelection();
     }
 
     // 绘制模式处理方法
@@ -1565,36 +1912,15 @@ public class DocumentView extends View implements ZoomListener {
         return page;
     }
 
-    // 临时绘制,如果这里没有,则会导致画的过程不显示.绘制选择区域和绘制路径
+    // 绘制选择水滴和当前绘制路径
     private void drawSelectionAndDrawing(Canvas canvas) {
-        if (isSelecting && selectedPage != null) {
-            drawSelectionRect(canvas);
+        if (hasSelectionHandles) {
+            drawSelectionHandles(canvas);
         }
 
         if (isDrawing && drawingPage != null && drawingPoints.size() > 1) {
             drawCurrentPath(canvas);
         }
-    }
-
-    private void drawSelectionRect(Canvas canvas) {
-        if (selectionRectPaint == null) {
-            selectionRectPaint = new Paint();
-        }
-        selectionRectPaint.setColor(Color.argb(100, 0, 120, 215)); // 半透明蓝色
-        selectionRectPaint.setStyle(Paint.Style.FILL);
-
-        float left = Math.min(selectionStartX, selectionEndX);
-        float top = Math.min(selectionStartY, selectionEndY);
-        float right = Math.max(selectionStartX, selectionEndX);
-        float bottom = Math.max(selectionStartY, selectionEndY);
-
-        canvas.drawRect(left, top, right, bottom, selectionRectPaint);
-
-        // 绘制边框
-        selectionRectPaint.setColor(Color.rgb(0, 120, 215));
-        selectionRectPaint.setStyle(Paint.Style.STROKE);
-        selectionRectPaint.setStrokeWidth(2f);
-        canvas.drawRect(left, top, right, bottom, selectionRectPaint);
     }
 
     private void drawCurrentPath(Canvas canvas) {

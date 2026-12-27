@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="selection_copy">复制</string>
+    <string name="selection_cancel">取消</string>
+    <string name="selection_copied">复制到了剪切板</string>
+</resources>
