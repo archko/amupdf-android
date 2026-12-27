@@ -292,15 +292,19 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     private fun applyInitialScreenOrientation() {
         val savedOrientation = docViewModel.bookProgress?.screenOrientation ?: -1
         requestedOrientation = when (savedOrientation) {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
-            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> savedOrientation
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT ->
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE ->
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else -> {
                 val portrait =
                 resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
                 if (portrait) {
                     ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 } else {
-                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 }
             }
         }
@@ -484,6 +488,8 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         viewController = aViewController
         Logcat.d("initViewController:$old, $viewController, controller:$viewController")
 
+        // 新的 DocumentView 默认是单列布局
+        pageController?.setTwoColumn(false)
         addDocumentView()
 
         setReflowButton(docViewModel.getReflow())
@@ -750,6 +756,10 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             viewController?.setInvalidate()
             updateUndoRedoButtons()
         }
+
+        override fun setTwoColumn(twoColumn: Boolean) {
+            (viewController as? ANormalViewController)?.setTwoColumn(twoColumn)
+        }
     }
 
     private fun createControls() {
@@ -866,13 +876,11 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     }
 
     private fun changeScreenOrientation() {
-        val currentlyPortrait = when (requestedOrientation) {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> true
-            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> false
-            else -> resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        }
+        val currentlyPortrait =
+            resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
         val targetOrientation = if (currentlyPortrait) {
-            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            // 横屏允许传感器在两个横屏方向之间自动旋转
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }

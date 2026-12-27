@@ -88,6 +88,7 @@ public class Page {
     private int lodCacheViewWidth = -1;
     private int lodCacheViewHeight = -1;
     private int lodCacheOrientation = -1;
+    private boolean lodCacheTwoColumn = false;
     private float lodCacheZoom = -1f;
     private float lodCacheCropWidth = -1f;
     private float lodCacheCropHeight = -1f;
@@ -268,7 +269,7 @@ public class Page {
             bounds = new RectF(left, top, right, bottom);
         } else {
             if (bounds.left == left && bounds.top == top
-                    && bounds.right == right && bounds.bottom == bottom) {
+                && bounds.right == right && bounds.bottom == bottom) {
                 return;
             }
             bounds.set(left, top, right, bottom);
@@ -406,18 +407,18 @@ public class Page {
         }
         setDecodingNow(true);
         documentView.decodeService.decodePage(
-                getKey(),
-                null,
-                crop,
-                index,
-                decodeCallback,
-                documentView.zoomModel.getZoom(),
-                null);
+            getKey(),
+            null,
+            crop,
+            index,
+            decodeCallback,
+            documentView.zoomModel.getZoom(),
+            null);
     }
 
     private void setBitmap(Bitmap newBitmap) {
         if (newBitmap == null ||
-                (newBitmap != null && newBitmap.getWidth() == -1 && newBitmap.getHeight() == -1)) {
+            (newBitmap != null && newBitmap.getWidth() == -1 && newBitmap.getHeight() == -1)) {
             if (bitmap != null) {
                 bitmapWeakReference.clear();
             }
@@ -502,10 +503,13 @@ public class Page {
         if (viewWidth <= 0 || viewHeight <= 0 || cropWidth <= 0f || cropHeight <= 0f) {
             return;
         }
+        boolean twoColumn = documentView.isTwoColumn()
+            && orientation == DocumentView.VERTICAL;
         if (viewWidth != lodCacheViewWidth || viewHeight != lodCacheViewHeight
-                || orientation != lodCacheOrientation
-                || zoom != lodCacheZoom
-                || cropWidth != lodCacheCropWidth || cropHeight != lodCacheCropHeight) {
+            || orientation != lodCacheOrientation
+            || twoColumn != lodCacheTwoColumn
+            || zoom != lodCacheZoom
+            || cropWidth != lodCacheCropWidth || cropHeight != lodCacheCropHeight) {
             int level = computeLodLevel();
             int[] grid = computeLodGrid(level);
             if (grid == null) {
@@ -517,6 +521,7 @@ public class Page {
             lodCacheViewWidth = viewWidth;
             lodCacheViewHeight = viewHeight;
             lodCacheOrientation = orientation;
+            lodCacheTwoColumn = twoColumn;
             lodCacheZoom = zoom;
             lodCacheCropWidth = cropWidth;
             lodCacheCropHeight = cropHeight;
@@ -546,7 +551,7 @@ public class Page {
         rowEnd = Math.max(0, Math.min(rowEnd, lodRows - 1));
 
         if (colStart == lastColStart && colEnd == lastColEnd
-                && rowStart == lastRowStart && rowEnd == lastRowEnd) {
+            && rowStart == lastRowStart && rowEnd == lastRowEnd) {
             if (!fallbackTiles.isEmpty() && allVisibleTilesReady()) {
                 releaseFallbackTiles();
             }
@@ -568,7 +573,7 @@ public class Page {
             while (iterator.hasNext()) {
                 PageTreeNode tile = iterator.next().getValue();
                 if (tile.row < retainRowStart || tile.row > retainRowEnd
-                        || tile.col < retainColStart || tile.col > retainColEnd) {
+                    || tile.col < retainColStart || tile.col > retainColEnd) {
                     tile.recycle();
                     iterator.remove();
                 }
@@ -584,10 +589,10 @@ public class Page {
                 PageTreeNode tile = tileMap.get(key);
                 if (tile == null) {
                     RectF slice = new RectF(
-                            col / (float) lodCols,
-                            row / (float) lodRows,
-                            (col + 1) / (float) lodCols,
-                            (row + 1) / (float) lodRows);
+                        col / (float) lodCols,
+                        row / (float) lodRows,
+                        (col + 1) / (float) lodCols,
+                        (row + 1) / (float) lodRows);
                     tile = new PageTreeNode(documentView, slice, this, lodLevel, row, col, filter);
                     tileMap.put(key, tile);
                 }
@@ -611,6 +616,7 @@ public class Page {
         lodCacheViewWidth = -1;
         lodCacheViewHeight = -1;
         lodCacheOrientation = -1;
+        lodCacheTwoColumn = false;
         lodCacheZoom = -1f;
         lodCacheCropWidth = -1f;
         lodCacheCropHeight = -1f;
@@ -634,9 +640,7 @@ public class Page {
         if (cropWidth <= 0f || cropHeight <= 0f) {
             return -1;
         }
-        float baseScale = documentView.getOriention() == DocumentView.VERTICAL
-                ? viewWidth / cropWidth : viewHeight / cropHeight;
-        float displayScale = baseScale * documentView.zoomModel.getZoom();
+        float displayScale = documentView.calculateScale(this);
         float maxPx = Math.max(cropWidth * displayScale, cropHeight * displayScale);
         if (maxPx <= 0f) {
             return -1;
@@ -797,7 +801,7 @@ public class Page {
             return;
         }
         if (linkRects == null || linkRectsSource != links
-                || linkRectsBounds == null || !linkRectsBounds.equals(bounds)) {
+            || linkRectsBounds == null || !linkRectsBounds.equals(bounds)) {
             linkRectsSource = links;
             if (linkRectsBounds == null) {
                 linkRectsBounds = new RectF();
@@ -1071,11 +1075,11 @@ public class Page {
     @Override
     public String toString() {
         return "Page{" +
-                "index=" + index +
-                ", bounds=" + bounds +
-                ", tiles=" + tileMap.size() +
-                ", lod=" + lodCols + "x" + lodRows +
-                ", aspectRatio=" + aspectRatio +
-                '}';
+            "index=" + index +
+            ", bounds=" + bounds +
+            ", tiles=" + tileMap.size() +
+            ", lod=" + lodCols + "x" + lodRows +
+            ", aspectRatio=" + aspectRatio +
+            '}';
     }
 }

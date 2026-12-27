@@ -267,6 +267,10 @@ OutlineListener, AViewController {
         documentView.setDraw(draw)
     }
 
+    fun setTwoColumn(twoColumn: Boolean) {
+        documentView.setTwoColumn(twoColumn)
+    }
+
     override fun setDrawConfig(pathConfig: PathConfig) {
         documentView.setDrawConfig(pathConfig)
     }

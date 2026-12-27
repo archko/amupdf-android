@@ -52,4 +52,6 @@ public interface PageControllerListener {
     void undoDraw();
 
     void redoDraw();
+
+    void setTwoColumn(boolean twoColumn);
 }

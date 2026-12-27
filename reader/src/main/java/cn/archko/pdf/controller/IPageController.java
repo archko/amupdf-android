@@ -35,4 +35,6 @@ public interface IPageController {
 
     void updateUndoRedoButtons(boolean canUndo, boolean canRedo);
 
+    void setTwoColumn(boolean twoColumn);
+
 }

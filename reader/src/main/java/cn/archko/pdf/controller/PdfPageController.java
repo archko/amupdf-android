@@ -26,6 +26,7 @@ public class PdfPageController extends DefaultPageController {
         autoCropButton.setVisibility(View.VISIBLE);
         outlineButton.setVisibility(View.VISIBLE);
         oriButton.setVisibility(View.VISIBLE);
+        columnButton.setVisibility(View.VISIBLE);
         ocrButton.setVisibility(View.VISIBLE);
         aiButton.setVisibility(View.VISIBLE);
         bookmarkButton.setVisibility(View.VISIBLE);
@@ -49,6 +50,7 @@ public class PdfPageController extends DefaultPageController {
             selectButton.setVisibility(View.GONE);
             penButton.setVisibility(View.GONE);
             oriButton.setVisibility(View.GONE);
+            columnButton.setVisibility(View.GONE);
             searchButton.setVisibility(View.GONE);
             aiButton.setVisibility(View.GONE);
             bookmarkButton.setVisibility(View.GONE);
@@ -56,6 +58,7 @@ public class PdfPageController extends DefaultPageController {
             selectButton.setVisibility(View.VISIBLE);
             penButton.setVisibility(View.VISIBLE);
             oriButton.setVisibility(View.VISIBLE);
+            columnButton.setVisibility(View.VISIBLE);
             previewButton.setVisibility(View.VISIBLE);
             aiButton.setVisibility(View.VISIBLE);
             bookmarkButton.setVisibility(View.VISIBLE);

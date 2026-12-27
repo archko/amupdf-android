@@ -75,6 +75,8 @@ public class DocumentView extends View implements ZoomListener {
     public static final int HORIZONTAL = LinearLayout.HORIZONTAL;
     public static final int VERTICAL = LinearLayout.VERTICAL;
     private int oriention = VERTICAL;
+    private boolean twoColumn = false;
+    private float twoColumnRowHeight = 0f;
     private ColorFilter filter;
 
     private static final AtomicInteger CACHE_GENERATION = new AtomicInteger();
@@ -173,6 +175,28 @@ public class DocumentView extends View implements ZoomListener {
 
             requestLayout();
         }
+    }
+
+    public boolean isTwoColumn() {
+        return twoColumn;
+    }
+
+    public void setTwoColumn(boolean twoColumn) {
+        if (this.twoColumn == twoColumn) {
+            return;
+        }
+        clearSelectionState();
+        if (isInitialized && pageToGoTo < 0) {
+            //切换列数时保留当前页
+            pageToGoTo = getCurrentPage();
+            xToScroll = 0;
+            yToScroll = 0;
+        }
+        this.twoColumn = twoColumn;
+        viewRectValid = false;
+        viewRectForPage = null;
+        requestLayout();
+        invalidate();
     }
 
     public void setCrop(boolean crop) {
@@ -385,6 +409,21 @@ public class DocumentView extends View implements ZoomListener {
         scheduleViewportUpdate();
     }
 
+    private int findRowForY(float y) {
+        if (twoColumnRowHeight <= 0f || pages.size() == 0) {
+            return 0;
+        }
+        int rowCount = (pages.size() + 1) / 2;
+        int row = (int) Math.floor(y / twoColumnRowHeight);
+        if (row < 0) {
+            row = 0;
+        }
+        if (row >= rowCount) {
+            row = rowCount - 1;
+        }
+        return row;
+    }
+
     private void updatePageVisibility() {
         //onLayout/scroll 的 post 可能早于 init 执行，pages 为空时直接返回
         if (!isInitialized || pages.size() == 0) {
@@ -399,22 +438,40 @@ public class DocumentView extends View implements ZoomListener {
             currentPage = 0;
         }
 
-        // 只收集可见页面
-        for (int i = currentPage; i >= 0; i--) {
-            Page page = pages.valueAt(i);
-            if (page.isVisible()) {
-                visibleList.add(0, page);
-            } else {
-                break;
+        if (oriention == VERTICAL && twoColumn && twoColumnRowHeight > 0f) {
+            RectF pageViewRect = getViewRectForPage();
+            int firstRow = findRowForY(pageViewRect.top);
+            int lastRow = findRowForY(pageViewRect.bottom - 1f);
+            for (int row = firstRow; row <= lastRow; row++) {
+                int leftIndex = row * 2;
+                Page leftPage = pages.get(leftIndex);
+                if (leftPage != null && leftPage.isVisible()) {
+                    visibleList.add(leftPage);
+                }
+                int rightIndex = leftIndex + 1;
+                Page rightPage = pages.get(rightIndex);
+                if (rightPage != null && rightPage.isVisible()) {
+                    visibleList.add(rightPage);
+                }
             }
-        }
+        } else {
+            // 只收集可见页面
+            for (int i = currentPage; i >= 0; i--) {
+                Page page = pages.valueAt(i);
+                if (page.isVisible()) {
+                    visibleList.add(0, page);
+                } else {
+                    break;
+                }
+            }
 
-        for (int i = currentPage + 1; i < pages.size(); i++) {
-            Page page = pages.valueAt(i);
-            if (page.isVisible()) {
-                visibleList.add(page);
-            } else {
-                break;
+            for (int i = currentPage + 1; i < pages.size(); i++) {
+                Page page = pages.valueAt(i);
+                if (page.isVisible()) {
+                    visibleList.add(page);
+                } else {
+                    break;
+                }
             }
         }
 
@@ -607,6 +664,36 @@ public class DocumentView extends View implements ZoomListener {
         int scrollX = getScrollX();
         int scrollY = getScrollY();
         if (oriention == VERTICAL) {
+            if (twoColumn && twoColumnRowHeight > 0f) {
+                int rowCount = (pages.size() + 1) / 2;
+                int rowLow = 0;
+                int rowHigh = rowCount - 1;
+                while (rowLow <= rowHigh) {
+                    int row = (rowLow + rowHigh) / 2;
+                    float rowTop = row * twoColumnRowHeight;
+                    float rowBottom = rowTop + twoColumnRowHeight;
+                    if (rowBottom <= scrollY) {
+                        rowLow = row + 1;
+                    } else if (rowTop > scrollY) {
+                        rowHigh = row - 1;
+                    } else {
+                        int leftIndex = row * 2;
+                        int rightIndex = leftIndex + 1;
+                        Page leftPage = pages.get(leftIndex);
+                        Page rightPage = pages.get(rightIndex);
+                        if (leftPage != null && rightPage != null) {
+                            float viewCenterX = scrollX + getWidth() / 2f;
+                            float leftDistance = Math.abs(viewCenterX - leftPage.bounds.centerX());
+                            float rightDistance = Math.abs(viewCenterX - rightPage.bounds.centerX());
+                            if (rightDistance < leftDistance) {
+                                return rightIndex;
+                            }
+                        }
+                        return leftIndex;
+                    }
+                }
+                return -1;
+            }
             while (low <= high) {
                 middle = (low + high) / 2;
                 page = pages.valueAt(middle);
@@ -654,7 +741,8 @@ public class DocumentView extends View implements ZoomListener {
                 page = pages.valueAt(i);
                 if (page.isVisible()) {
                     if (oriention == VERTICAL) {
-                        if ((page.bounds.top - scrollY) < evtY && (page.bounds.bottom - scrollY) > evtY) {
+                        if ((page.bounds.top - scrollY) < evtY && (page.bounds.bottom - scrollY) > evtY
+                            && (page.bounds.left - scrollX) < evtX && (page.bounds.right - scrollX) > evtX) {
                             return page;
                         }
                     } else {
@@ -669,7 +757,8 @@ public class DocumentView extends View implements ZoomListener {
                 page = pages.valueAt(i);
                 if (page.isVisible()) {
                     if (oriention == VERTICAL) {
-                        if ((page.bounds.top - scrollY) < evtY && (page.bounds.bottom - scrollY) > evtY) {
+                        if ((page.bounds.top - scrollY) < evtY && (page.bounds.bottom - scrollY) > evtY
+                            && (page.bounds.left - scrollX) < evtX && (page.bounds.right - scrollX) > evtX) {
                             return page;
                         }
                     } else {
@@ -684,7 +773,8 @@ public class DocumentView extends View implements ZoomListener {
                 page = pages.valueAt(i);
                 if (page.isVisible()) {
                     if (oriention == VERTICAL) {
-                        if ((page.bounds.top - scrollY) < evtY && (page.bounds.bottom - scrollY) > evtY) {
+                        if ((page.bounds.top - scrollY) < evtY && (page.bounds.bottom - scrollY) > evtY
+                            && (page.bounds.left - scrollX) < evtX && (page.bounds.right - scrollX) > evtX) {
                             return page;
                         }
                     } else {
@@ -846,18 +936,31 @@ public class DocumentView extends View implements ZoomListener {
     }
 
     private int getBottomLimit() {
+        if (pages.size() == 0) {
+            return 0;
+        }
         if (oriention == HORIZONTAL) {
-            return (int) (getHeight() * zoomModel.getZoom()) - getHeight();
+            return Math.max(0, (int) (getHeight() * zoomModel.getZoom()) - getHeight());
         } else {
-            return (int) pages.get(pages.size() - 1).bounds.bottom - getHeight();
+            return Math.max(0, (int) Math.ceil(heightAccum) - getHeight());
         }
     }
 
     private int getRightLimit() {
+        if (pages.size() == 0) {
+            return 0;
+        }
         if (oriention == HORIZONTAL) {
-            return (int) pages.get(pages.size() - 1).bounds.right - getWidth();
+            return Math.max(0, (int) pages.get(pages.size() - 1).bounds.right - getWidth());
         } else {
-            return (int) (getWidth() * zoomModel.getZoom()) - getWidth();
+            float contentWidth;
+            if (twoColumn) {
+                float cellWidth = getWidth() / 2f * zoomModel.getZoom();
+                contentWidth = Math.min(2, pages.size()) * cellWidth;
+            } else {
+                contentWidth = getWidth() * zoomModel.getZoom();
+            }
+            return Math.max(0, (int) contentWidth - getWidth());
         }
     }
 
@@ -1038,7 +1141,21 @@ public class DocumentView extends View implements ZoomListener {
         canvas.getClipBounds(clipRect);
         Page page;
         int current = binarySearchCurrentPage();
-        if (current == -1) {
+        if (oriention == VERTICAL && twoColumn && twoColumnRowHeight > 0f) {
+            int firstRow = findRowForY(clipRect.top);
+            int lastRow = findRowForY(clipRect.bottom - 1f);
+            for (int row = firstRow; row <= lastRow; row++) {
+                int leftIndex = row * 2;
+                Page leftPage = pages.get(leftIndex);
+                if (leftPage != null && leftPage.isVisible() && intersectsClip(leftPage.bounds)) {
+                    leftPage.draw(canvas);
+                }
+                Page rightPage = pages.get(leftIndex + 1);
+                if (rightPage != null && rightPage.isVisible() && intersectsClip(rightPage.bounds)) {
+                    rightPage.draw(canvas);
+                }
+            }
+        } else if (current == -1) {
             for (int i = 0; i < pages.size(); i++) {
                 page = pages.valueAt(i);
                 if (intersectsClip(page.bounds)) {
@@ -1090,6 +1207,7 @@ public class DocumentView extends View implements ZoomListener {
             return;
         }
         if (oriention == HORIZONTAL) {
+            twoColumnRowHeight = 0f;
             widthAccum = 0;
             int height = getHeight();
             float zoom = zoomModel.getZoom();
@@ -1099,7 +1217,51 @@ public class DocumentView extends View implements ZoomListener {
                 page.setBounds(widthAccum, 0, widthAccum + pageWidth, height * zoom);
                 widthAccum += pageWidth;
             }
+        } else if (twoColumn) {
+            int width = getWidth();
+            if (width <= 0 || pages.size() == 0) {
+                heightAccum = 0;
+                twoColumnRowHeight = 0f;
+                return;
+            }
+            float zoom = zoomModel.getZoom();
+            float cellWidth = width / 2f * zoom;
+            float referenceAspect = 1f;
+            Page firstPage = pages.valueAt(0);
+            if (firstPage != null && firstPage.getAspectRatio() > 0f) {
+                referenceAspect = firstPage.getAspectRatio();
+            }
+            //所有行使用统一行高，随缩放变化，不做瀑布流
+            float rowHeight = (width / 2f / referenceAspect) * zoom;
+            twoColumnRowHeight = rowHeight;
+            widthAccum = width * zoom;
+            int count = pages.size();
+            for (int i = 0; i < count; i++) {
+                Page page = pages.get(i);
+                int row = i / 2;
+                int col = i % 2;
+                float aspect = page.getAspectRatio();
+                if (aspect <= 0f) {
+                    aspect = referenceAspect;
+                }
+                float pageWidth;
+                float pageHeight;
+                if (aspect > referenceAspect) {
+                    pageWidth = cellWidth;
+                    pageHeight = cellWidth / aspect;
+                } else {
+                    pageHeight = rowHeight;
+                    pageWidth = rowHeight * aspect;
+                }
+                float rowTop = row * rowHeight;
+                float left = col * cellWidth + (cellWidth - pageWidth) / 2f;
+                float top = rowTop + (rowHeight - pageHeight) / 2f;
+                page.setBounds(left, top, left + pageWidth, top + pageHeight);
+            }
+            int rowCount = (count + 1) / 2;
+            heightAccum = rowCount * rowHeight;
         } else {
+            twoColumnRowHeight = 0f;
             heightAccum = 0;
             int width = getWidth();
             float zoom = zoomModel.getZoom();
@@ -1136,6 +1298,8 @@ public class DocumentView extends View implements ZoomListener {
         final float v = zoomModel.getZoom();
         if (oriention == HORIZONTAL) {
             return getHeight() * v / page.bounds.height();
+        } else if (twoColumn) {
+            return getWidth() / 2f * v / page.bounds.width();
         } else {
             return getWidth() * v / page.bounds.width();
         }
@@ -1218,8 +1382,21 @@ public class DocumentView extends View implements ZoomListener {
     public float calculateScale(Page page) {
         APage vuPage = decodeService.getAPage(page.index);
         if (oriention == VERTICAL) {
-            return zoomModel.getZoom() * (1.0f * getWidth() / vuPage.getWidth(crop));
+            if (page.bounds != null && page.bounds.width() > 0f) {
+                float cropWidth = vuPage.getWidth(crop);
+                if (cropWidth > 0f) {
+                    return page.bounds.width() / cropWidth;
+                }
+            }
+            float columnFactor = twoColumn ? 0.5f : 1f;
+            return zoomModel.getZoom() * (columnFactor * getWidth() / vuPage.getWidth(crop));
         } else {
+            if (page.bounds != null && page.bounds.height() > 0f) {
+                float cropHeight = vuPage.getHeight(crop);
+                if (cropHeight > 0f) {
+                    return page.bounds.height() / cropHeight;
+                }
+            }
             return zoomModel.getZoom() * (1.0f * getHeight() / vuPage.getHeight(crop));
         }
     }

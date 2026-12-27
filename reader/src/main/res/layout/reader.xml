@@ -164,15 +164,6 @@
                         android:visibility="gone"
                         tools:visibility="visible" />
 
-                    <ImageButton
-                        android:id="@+id/fontButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:background="@drawable/button"
-                        android:contentDescription="@string/menu_search"
-                        android:src="@drawable/ic_font"
-                        android:visibility="gone"
-                        tools:visibility="visible" />
                 </LinearLayout>
             </HorizontalScrollView>
         </LinearLayout>
@@ -358,6 +349,26 @@
                 android:background="@drawable/button"
                 android:contentDescription="@string/opts_orientation"
                 android:src="@drawable/ic_portrait" />
+
+            <ImageButton
+                android:id="@+id/fontButton"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/button"
+                android:contentDescription="@string/epub_style_font"
+                android:src="@drawable/ic_font"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <ImageButton
+                android:id="@+id/columnButton"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/button"
+                android:contentDescription="two columns"
+                android:src="@drawable/ic_cloumn_one"/>
         </LinearLayout>
 
         <TextView
