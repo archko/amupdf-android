@@ -647,14 +647,6 @@ object IntentFile {
         return path.endsWith(".xlsx", true)
     }
 
-    /**
-     * 可由 MuPDF 提取文本的格式.
-     */
-    fun isMupdfText(path: String): Boolean {
-        return isEpub(path) || isMobi(path) || isDocx(path) || isDoc(path)
-        || isPptx(path) || isXlsx(path)
-    }
-
     fun isDjvu(name: String): Boolean {
         val fname = name.lowercase(Locale.getDefault())
         return fname.endsWith("djvu") || fname.endsWith("djv")

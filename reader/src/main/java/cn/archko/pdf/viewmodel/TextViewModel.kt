@@ -31,7 +31,7 @@ class TextViewModel : ViewModel() {
 
     suspend fun loadTextDoc(context: Context, path: String) = flow {
         pdfPath = path
-        reflowBeans = if (IntentFile.isMupdfText(path)) {
+        reflowBeans = if (IntentFile.isReflowable(path)) {
             loadMupdfText(context, path)
         } else {
             TextHelper.readString(path)

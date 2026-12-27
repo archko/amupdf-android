@@ -451,7 +451,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         } else {
             val reflow = docViewModel.getReflow()
             viewMode = if (reflow == BookProgress.REFLOW_TXT) {
-                if (IntentFile.isMupdfText(mPath!!)) {
+                if (IntentFile.isReflowable(mPath!!)) {
                     ViewMode.TEXT
                 } else {
                     ViewMode.REFLOW
@@ -590,7 +590,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
      * 其它格式保持原来的图片重排.
      */
     private fun toggleReflow() {
-        if (!IntentFile.isMupdfText(mPath!!)) {
+        if (!IntentFile.isReflowable(mPath!!)) {
             toggleReflowImage()
             return
         }
