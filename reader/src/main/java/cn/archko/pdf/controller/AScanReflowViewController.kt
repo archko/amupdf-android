@@ -55,7 +55,8 @@ import org.vudroid.core.models.ZoomModel
  * 重排比较麻烦,一是要调整合适的高宽,二是页码进度不好控制.
  * 一个页面重排后会分为几个页面,需要重新计算页码与大纲对应关系,这个对应关系比较糟糕
  * 重排需要先对图片解码,然后再重新分割组合,所以暂时只支持pdf,其它格式按原来的重排规则.
- * 重排模式,不支持手势放大缩小,大纲也不支持或者大纲只支持原始页面,不支持重排后的页面
+ * 重排模式支持手势缩放与拖动,缩放只作用于当前已解码图片的显示,不重新解码;
+ * 大纲也不支持或者大纲只支持原始页面,不支持重排后的页面
  *
  * @author: archko 2024/8/25 :12:43
  */
@@ -144,12 +145,14 @@ class AScanReflowViewController(
     private fun applyFontSize(old: Float) {
         setFontSize(old)
         widthHeightMap.clear()
+        mRecyclerView.resetZoom()
         notifyDataSetChanged()
     }
 
     private fun applyWordSpacing(old: Float) {
         setWordSpacing(old)
         widthHeightMap.clear()
+        mRecyclerView.resetZoom()
         notifyDataSetChanged()
     }
 
@@ -205,7 +208,8 @@ class AScanReflowViewController(
 
         val gestureDetector = GestureDetector(context, MySimpleOnGestureListener())
         mRecyclerView = PdfRecyclerView(context)
-        mRecyclerView.setZoomEnabled(false)
+        mRecyclerView.setZoomEnabled(true)
+        mRecyclerView.setMaxZoom(4f)
 
         val iView = object : IView {
             override fun getWidth(): Int {
@@ -233,6 +237,9 @@ class AScanReflowViewController(
                 }
 
                 override fun onScrolled(recyclerView: ARecyclerView, dx: Int, dy: Int) {
+                    if (dx != 0 || dy != 0) {
+                        updateProgress(getCurrentPos())
+                    }
                 }
             })
         }
@@ -509,6 +516,7 @@ class AScanReflowViewController(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         mRecyclerView.stopScroll()
+        mRecyclerView.resetZoom()
 
         viewWidth = Utils.dipToPixel(newConfig.screenWidthDp.toFloat())
         viewHeight = Utils.dipToPixel(newConfig.screenHeightDp.toFloat())
