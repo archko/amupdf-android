@@ -130,6 +130,7 @@ public class PageTreeNode {
             if (restored) {
                 //命中缓存恢复引用时不会走 setBitmap,这里补一次重绘
                 documentView.postInvalidateNode(getTargetRect());
+                page.onTileReady();
             }
         }
         return cached;
@@ -181,8 +182,8 @@ public class PageTreeNode {
             }
 
             //解码期间缩放档位/切边代次/节点已变化,这张图从未发布过,只能回池
-            if (resultKey != null && !resultKey.equals(getCacheKey())) {
-                setDecodingNow(false);
+            //注意要和本次请求记录的 decodeKey 比较;用当前 getCacheKey() 会漏掉已停止/回收的节点
+            if (decodeKey == null || (resultKey != null && !resultKey.equals(decodeKey))) {
                 BitmapPool.getInstance().release(bitmap);
                 return;
             }

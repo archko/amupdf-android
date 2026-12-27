@@ -869,7 +869,7 @@ public class DocumentView extends View implements ZoomListener {
     /**
      * 解码完成/缓存命中后请求重绘。
      *
-     * 传入的是文档内容坐标，按当前 scroll 转成 view 本地坐标后只重绘可见脏区域；
+     * 传入的是文档内容坐标，只重绘落在当前可见区域内的脏区域；
      * 不可见区域的 tile 完成时不触发重绘，多个 tile 的脏矩形在 UI 线程合并。
      */
     void postInvalidateNode(Rect docRect) {
@@ -926,23 +926,34 @@ public class DocumentView extends View implements ZoomListener {
             if (!hasRect) {
                 return;
             }
-            dirty.offset(-getScrollX(), -getScrollY());
+            // 不要在这里手动减去 scroll：postInvalidateOnAnimation(l,t,r,b)
+            // 接收的是内容坐标，框架内部还会再减去一次 scroll。重复减会导致
+            // 滚动后脏矩形被平移到屏幕外，tile 解码完成后不重绘，看起来像
+            // 有些 tile 一直停留在缩略图，滑动一下才刷新。
             int width = getWidth();
             int height = getHeight();
-            if (dirty.right <= 0 || dirty.left >= width || dirty.bottom <= 0 || dirty.top >= height) {
+            if (width <= 0 || height <= 0) {
                 return;
             }
-            if (dirty.left < 0) {
-                dirty.left = 0;
+            int scrollX = getScrollX();
+            int scrollY = getScrollY();
+            int viewRight = scrollX + width;
+            int viewBottom = scrollY + height;
+            if (dirty.right <= scrollX || dirty.left >= viewRight
+                    || dirty.bottom <= scrollY || dirty.top >= viewBottom) {
+                return;
             }
-            if (dirty.top < 0) {
-                dirty.top = 0;
+            if (dirty.left < scrollX) {
+                dirty.left = scrollX;
             }
-            if (dirty.right > width) {
-                dirty.right = width;
+            if (dirty.top < scrollY) {
+                dirty.top = scrollY;
             }
-            if (dirty.bottom > height) {
-                dirty.bottom = height;
+            if (dirty.right > viewRight) {
+                dirty.right = viewRight;
+            }
+            if (dirty.bottom > viewBottom) {
+                dirty.bottom = viewBottom;
             }
             if (dirty.left >= dirty.right || dirty.top >= dirty.bottom) {
                 return;

@@ -87,6 +87,7 @@ public class Page {
     private int tileCacheGeneration = Integer.MIN_VALUE;
     private int lodCacheViewWidth = -1;
     private int lodCacheViewHeight = -1;
+    private int lodCacheOrientation = -1;
     private float lodCacheZoom = -1f;
     private float lodCacheCropWidth = -1f;
     private float lodCacheCropHeight = -1f;
@@ -484,6 +485,7 @@ public class Page {
         int generation = documentView.getCacheGeneration();
         if (generation != tileCacheGeneration) {
             releaseTiles(false);
+            resetLodCache();
             tileCacheGeneration = generation;
         }
 
@@ -493,6 +495,7 @@ public class Page {
         }
         int viewWidth = documentView.getWidth();
         int viewHeight = documentView.getHeight();
+        int orientation = documentView.getOriention();
         float zoom = documentView.zoomModel.getZoom();
         float cropWidth = aPage.getWidth(crop);
         float cropHeight = aPage.getHeight(crop);
@@ -500,6 +503,7 @@ public class Page {
             return;
         }
         if (viewWidth != lodCacheViewWidth || viewHeight != lodCacheViewHeight
+                || orientation != lodCacheOrientation
                 || zoom != lodCacheZoom
                 || cropWidth != lodCacheCropWidth || cropHeight != lodCacheCropHeight) {
             int level = computeLodLevel();
@@ -512,6 +516,7 @@ public class Page {
             lodCachedRows = grid[1];
             lodCacheViewWidth = viewWidth;
             lodCacheViewHeight = viewHeight;
+            lodCacheOrientation = orientation;
             lodCacheZoom = zoom;
             lodCacheCropWidth = cropWidth;
             lodCacheCropHeight = cropHeight;
@@ -542,6 +547,9 @@ public class Page {
 
         if (colStart == lastColStart && colEnd == lastColEnd
                 && rowStart == lastRowStart && rowEnd == lastRowEnd) {
+            if (!fallbackTiles.isEmpty() && allVisibleTilesReady()) {
+                releaseFallbackTiles();
+            }
             return;
         }
         lastColStart = colStart;
@@ -597,6 +605,18 @@ public class Page {
         if (!fallbackTiles.isEmpty() && allVisibleTilesReady()) {
             releaseFallbackTiles();
         }
+    }
+
+    private void resetLodCache() {
+        lodCacheViewWidth = -1;
+        lodCacheViewHeight = -1;
+        lodCacheOrientation = -1;
+        lodCacheZoom = -1f;
+        lodCacheCropWidth = -1f;
+        lodCacheCropHeight = -1f;
+        lodCachedLevel = -1;
+        lodCachedCols = 1;
+        lodCachedRows = 1;
     }
 
     private int computeLodLevel() {

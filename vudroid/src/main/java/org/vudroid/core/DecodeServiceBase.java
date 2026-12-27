@@ -682,11 +682,17 @@ public class DecodeServiceBase implements DecodeService {
     }
 
     private int getScaledHeight(DecodeTask task, APage vuPage, float scale, boolean crop) {
-        return Math.round(getScaledHeight(vuPage, scale, crop) * task.pageSliceBounds.height());
+        int fullHeight = getScaledHeight(vuPage, scale, crop);
+        int top = Math.round(fullHeight * task.pageSliceBounds.top);
+        int bottom = Math.round(fullHeight * task.pageSliceBounds.bottom);
+        return Math.max(1, bottom - top);
     }
 
     private int getScaledWidth(DecodeTask task, APage vuPage, float scale, boolean crop) {
-        return Math.round(getScaledWidth(vuPage, scale, crop) * task.pageSliceBounds.width());
+        int fullWidth = getScaledWidth(vuPage, scale, crop);
+        int left = Math.round(fullWidth * task.pageSliceBounds.left);
+        int right = Math.round(fullWidth * task.pageSliceBounds.right);
+        return Math.max(1, right - left);
     }
 
     private int getScaledHeight(APage vuPage, float scale, boolean crop) {
@@ -938,15 +944,15 @@ public class DecodeServiceBase implements DecodeService {
         List<String> list = new ArrayList<>();
         try {
             for (int i = startIndex; i <= endIndex; i++) {
-                CodecPage codecPage = getPage(startIndex);
+                CodecPage codecPage = getPage(i);
                 if (codecPage == null) {
-                    Log.d(TAG, String.format("getSelectedText: 页面%d的CodecPage为空", startIndex));
+                    Log.d(TAG, String.format("getSelectedText: 页面%d的CodecPage为空", i));
                     return list;
                 }
 
                 List<ReflowBean> reflowBeans = codecPage.getReflowBean();
                 Log.d(TAG, String.format("page: 页面%d, 文本长度: %d",
-                        startIndex, reflowBeans != null ? reflowBeans.size() : 0));
+                        i, reflowBeans != null ? reflowBeans.size() : 0));
                 StringBuilder sb = new StringBuilder();
                 for (ReflowBean bean : reflowBeans) {
                     sb.append(bean.getData());

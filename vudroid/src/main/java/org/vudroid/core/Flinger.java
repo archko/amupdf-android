@@ -124,6 +124,7 @@ public class Flinger {
         sinAngle = velocityY / velocity;
         cosAngle = velocityX / velocity;
 
+        initialVelocity = velocity;
         currVelocity = (int) Math.round(velocity);
 
         // 完全恢复原版持续时间计算，不再人为限制。
