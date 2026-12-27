@@ -367,8 +367,8 @@
                 android:layout_height="42dp"
                 android:layout_marginStart="4dp"
                 android:background="@drawable/button"
-                android:contentDescription="two columns"
-                android:src="@drawable/ic_cloumn_one"/>
+                android:contentDescription="columns"
+                android:src="@drawable/ic_column_one" />
         </LinearLayout>
 
         <TextView

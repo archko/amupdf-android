@@ -62,7 +62,6 @@ class EpubPageController(
         autoCropButton.visibility = View.VISIBLE
         outlineButton.visibility = View.VISIBLE
         oriButton.visibility = View.VISIBLE
-        columnButton.visibility = View.VISIBLE
         ocrButton.visibility = View.VISIBLE
         aiButton.setVisibility(View.VISIBLE);
         bookmarkButton.setVisibility(View.VISIBLE);
@@ -216,7 +215,6 @@ class EpubPageController(
             penButton.setVisibility(View.GONE);
             aiButton.setVisibility(View.GONE);
             bookmarkButton.setVisibility(View.GONE);
-            columnButton.setVisibility(View.GONE);
             reflowLayout.visibility = View.GONE
         }
     }
