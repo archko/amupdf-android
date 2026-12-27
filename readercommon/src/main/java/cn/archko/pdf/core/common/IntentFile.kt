@@ -639,14 +639,6 @@ object IntentFile {
         return path.endsWith(".doc", true)
     }
 
-    fun isPptx(path: String): Boolean {
-        return path.endsWith(".pptx", true)
-    }
-
-    fun isXlsx(path: String): Boolean {
-        return path.endsWith(".xlsx", true)
-    }
-
     fun isDjvu(name: String): Boolean {
         val fname = name.lowercase(Locale.getDefault())
         return fname.endsWith("djvu") || fname.endsWith("djv")
