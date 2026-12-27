@@ -40,7 +40,7 @@ class ATextViewController(
     pageController,
     controllerListener
 ),
-    OutlineListener, AViewController {
+OutlineListener, AViewController {
 
     private var viewModel = TextViewModel()
 
@@ -72,15 +72,16 @@ class ATextViewController(
             mRecyclerView.adapter = MuPDFTextAdapter(context, mStyleHelper)
         }
 
-        if (pos > 0) {
+        val pageOffset = getSavedPageOffset()
+        if (pos > 0 || pageOffset > 0) {
             val layoutManager = mRecyclerView.layoutManager
-            layoutManager!!.scrollToPosition(pos)
+            layoutManager!!.scrollToPositionWithOffset(pos, -pageOffset)
             val vto: ViewTreeObserver = mRecyclerView.viewTreeObserver
             vto.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
                 override fun onGlobalLayout() {
                     mRecyclerView.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                    Logcat.d("onGlobalLayout:$this,pos:$pos")
-                    layoutManager.scrollToPosition(pos)
+                    Logcat.d("onGlobalLayout:$this,pos:$pos,offset:$pageOffset")
+                    layoutManager.scrollToPositionWithOffset(pos, -pageOffset)
                 }
             })
         }
@@ -151,8 +152,8 @@ class ATextViewController(
 
     override fun updateProgress(index: Int) {
         if ((mRecyclerView.adapter?.itemCount
-                ?: 0) > 0 && pageController?.visibility() == View.VISIBLE
-        ) {
+             ?: 0) > 0 && pageController?.visibility() == View.VISIBLE
+           ) {
             pageController?.updatePageProgress(index)
         }
     }
@@ -194,18 +195,20 @@ class ATextViewController(
         val count = mRecyclerView.adapter?.itemCount ?: 0
         if (null != docViewModel.bookProgress && count > 0) {
             docViewModel.bookProgress!!.reflow = 1
-            var savePos = getCurrentPos() + 1
-            val lastPos = getLastPos()
-            if (lastPos == count - 1) {
-                savePos = lastPos
-            }
+            val savePos = getCurrentPos()
+            val offset = getCurrentPageOffset()
+            val offsetX = if (scrollOrientation == LinearLayoutManager.HORIZONTAL) offset else 0
+            val offsetY = if (scrollOrientation == LinearLayoutManager.VERTICAL) offset else 0
             docViewModel.saveBookProgress(
                 mPath,
                 count,
                 savePos,
                 docViewModel.bookProgress!!.zoomLevel,
                 -1,
-                0
+                -1,
+                offsetX,
+                offsetY,
+                scrollOrientation
             )
         }
         if (null != mRecyclerView.adapter && mRecyclerView.adapter is MuPDFTextAdapter) {

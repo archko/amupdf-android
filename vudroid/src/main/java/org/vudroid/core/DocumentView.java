@@ -154,7 +154,14 @@ public class DocumentView extends View implements ZoomListener {
     public void setOriention(int oriention) {
         if (this.oriention != oriention) {
             clearSelectionState();
-            pageToGoTo = getCurrentPage();
+            if (isInitialized && pageToGoTo < 0) {
+                //切换方向时保留当前页与页内偏移
+                pageToGoTo = getCurrentPage();
+                xToScroll = getCurrentPageOffsetX();
+                yToScroll = getCurrentPageOffsetY();
+            } else if (pageToGoTo < 0) {
+                pageToGoTo = getCurrentPage();
+            }
             this.oriention = oriention;
             zoomModel.setZoom(1f);
             invalidateCacheGeneration();
@@ -322,47 +329,18 @@ public class DocumentView extends View implements ZoomListener {
             return;
         }
 
-        //因为切边的操作,导致有些页面比较小.所以底部加两个页面,滚动就可以正常了
-        Page nextPage = null;
-        if (pages.size() > toPage + 1) {
-            nextPage = pages.get(toPage + 1);
-            if (nextPage.getBottom() - nextPage.getTop() < getHeight()) {
-                if (pages.size() > toPage + 2) {
-                    nextPage = pages.get(toPage + 2);
-                }
-            }
-        }
-        int scrollX = 0;
-        int scrollY = 0;
-        if (oriention == VERTICAL) {
-            scrollX = getScrollX();
-            scrollY = page.getTop();
-            if (xToScroll != 0) {
-                scrollX = xToScroll;
-            }
-            if (yToScroll != 0) {
-                Page bottomPage = nextPage == null ? page : nextPage;
-                if (bottomPage.getBottom() > yToScroll) {
-                    scrollY = yToScroll;
-                }
-            }
-        } else {
-            scrollX = page.getLeft();
-            scrollY = getScrollY();
-            if (yToScroll != 0) {
-                scrollY = yToScroll;
-            }
-            if (xToScroll != 0) {
-                Page bottomPage = nextPage == null ? page : nextPage;
-                if (bottomPage.getRight() > xToScroll) {
-                    scrollX = xToScroll;
-                }
-            }
-        }
-        Log.d(TAG, String.format("goToPageImpl.xToScroll:%s, scroll:%s, yToScroll:%s, scrollY:%s, bottom:%s, page:%s",
-                xToScroll, scrollX, yToScroll, scrollY, page.getBottom(), page));
-        yToScroll = 0;
+        //先定位到页面,再在页面范围内应用页面内偏移.
+        int pageWidth = Math.max(0, page.getRight() - page.getLeft());
+        int pageHeight = Math.max(0, page.getBottom() - page.getTop());
+        int offsetX = Math.max(0, Math.min(xToScroll, Math.max(0, pageWidth - 1)));
+        int offsetY = Math.max(0, Math.min(yToScroll, Math.max(0, pageHeight - 1)));
+        int scrollX = page.getLeft() + offsetX;
+        int scrollY = page.getTop() + offsetY;
+
+        Log.d(TAG, String.format("goToPageImpl.pageOffsetX:%s, pageOffsetY:%s, scrollX:%s, scrollY:%s, page:%s",
+                                 xToScroll, yToScroll, scrollX, scrollY, page));
         xToScroll = 0;
+        yToScroll = 0;
 
         scrollTo(scrollX, scrollY);
         pageToGoTo = -1;
@@ -547,6 +525,8 @@ public class DocumentView extends View implements ZoomListener {
     }
 
     public void goToPage(int toPage) {
+        xToScroll = 0;
+        yToScroll = 0;
         if (isInitialized) {
             goToPageImpl(toPage);
         } else {
@@ -554,14 +534,33 @@ public class DocumentView extends View implements ZoomListener {
         }
     }
 
-    public void goToPage(int toPage, int scrollX, int scrollY) {
-        xToScroll = scrollX;
-        yToScroll = scrollY;
+    /**
+     * 先定位到页面,再应用相对于页面左上角的页内偏移.
+     */
+    public void goToPage(int toPage, int pageOffsetX, int pageOffsetY) {
+        xToScroll = pageOffsetX;
+        yToScroll = pageOffsetY;
         if (isInitialized) {
             goToPageImpl(toPage);
         } else {
             pageToGoTo = toPage;
         }
+    }
+
+    public int getCurrentPageOffsetX() {
+        Page page = pages.get(getCurrentPage());
+        if (page == null || page.bounds == null) {
+            return 0;
+        }
+        return Math.max(0, Math.round(getScrollX() - page.bounds.left));
+    }
+
+    public int getCurrentPageOffsetY() {
+        Page page = pages.get(getCurrentPage());
+        if (page == null || page.bounds == null) {
+            return 0;
+        }
+        return Math.max(0, Math.round(getScrollY() - page.bounds.top));
     }
 
     public int getCurrentPage() {
@@ -1002,7 +1001,7 @@ public class DocumentView extends View implements ZoomListener {
             int viewRight = scrollX + width;
             int viewBottom = scrollY + height;
             if (dirty.right <= scrollX || dirty.left >= viewRight
-                    || dirty.bottom <= scrollY || dirty.top >= viewBottom) {
+                || dirty.bottom <= scrollY || dirty.top >= viewBottom) {
                 return;
             }
             if (dirty.left < scrollX) {
@@ -1030,7 +1029,7 @@ public class DocumentView extends View implements ZoomListener {
 
     private boolean intersectsClip(RectF bounds) {
         return bounds != null && bounds.right > clipRect.left && bounds.left < clipRect.right
-                && bounds.bottom > clipRect.top && bounds.top < clipRect.bottom;
+            && bounds.bottom > clipRect.top && bounds.top < clipRect.bottom;
     }
 
     @Override

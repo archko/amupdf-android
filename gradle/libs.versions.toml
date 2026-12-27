@@ -42,8 +42,8 @@ sardine = "0.9"
 k2pdfopt = "0.3.0"
 juniversalchardet = "2.5.0"
 
-versionCode = "487"
-versionName = "7.8.6"
+versionCode = "488"
+versionName = "7.8.7"
 
 [libraries]
 android-desugarJdkLibs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "androidDesugarJdkLibs" }

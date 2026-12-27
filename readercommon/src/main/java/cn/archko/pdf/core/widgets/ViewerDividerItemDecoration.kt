@@ -55,6 +55,13 @@ class ViewerDividerItemDecoration @JvmOverloads constructor(
         this.leftPadding = leftPadding
     }
 
+    fun setOrientation(orientation: Int) {
+        require(orientation == LinearLayoutManager.VERTICAL || orientation == LinearLayoutManager.HORIZONTAL) {
+            "请传入正确的参数"
+        }
+        mOrientation = orientation
+    }
+
     override fun onDraw(c: Canvas, parent: ARecyclerView, state: ARecyclerView.State) {
         if (mOrientation == LinearLayoutManager.VERTICAL) {
             drawVertical(c, parent)

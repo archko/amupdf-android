@@ -21,7 +21,7 @@ class DocViewModel : ViewModel() {
 
     //every book should have a progress,event if not store in db.
     var bookProgress: BookProgress? = null
-        private set
+    private set
 
     private fun loadProgressAndBookmark(absolutePath: String, autoCrop: Int) {
         var crop = autoCrop
@@ -55,7 +55,12 @@ class DocViewModel : ViewModel() {
     }
 
     fun setCurrentPage(pos: Int) {
-        bookProgress?.page = pos
+        val progress = bookProgress ?: return
+        if (progress.page != pos) {
+            progress.page = pos
+            progress.pageOffsetX = 0
+            progress.pageOffsetY = 0
+        }
     }
 
     fun getPageCount(): Int {
@@ -77,7 +82,7 @@ class DocViewModel : ViewModel() {
         if (bookProgress!!.pageCount != pageCount || bookProgress!!.page > pageCount) {
             bookProgress!!.pageCount = pageCount
             bookProgress!!.page =
-                if (bookProgress!!.page >= pageCount) 0 else bookProgress!!.page
+            if (bookProgress!!.page >= pageCount) 0 else bookProgress!!.page
             return currentPage
         }
         if (0 < bookProgress!!.page) {
@@ -150,6 +155,26 @@ class DocViewModel : ViewModel() {
         bookProgress?.reflow = reflow
     }
 
+    fun storeScrollOrientation(orientation: Int) {
+        val progress = bookProgress ?: return
+        progress.scrollOrientation = orientation
+        persistProgress(progress)
+    }
+
+    fun storeScreenOrientation(orientation: Int) {
+        val progress = bookProgress ?: return
+        progress.screenOrientation = orientation
+        persistProgress(progress)
+    }
+
+    private fun persistProgress(progress: BookProgress) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                addToDb(progress)
+            }
+        }
+    }
+
     fun storeReflowFontSize(size: Float) {
         bookProgress?.reflowFontSize = size
         saveReflowOptions()
@@ -183,7 +208,10 @@ class DocViewModel : ViewModel() {
         currentPage: Int,
         zoom: Float,
         scrollX: Int,
-        scrollY: Int
+        scrollY: Int,
+        pageOffsetX: Int = -1,
+        pageOffsetY: Int = -1,
+        scrollOrientation: Int = -1
     ) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -205,7 +233,18 @@ class DocViewModel : ViewModel() {
                 if (scrollX >= 0) { //for mupdfrecycleractivity,don't modify scrollx
                     bookProgress!!.offsetX = scrollX
                 }
-                bookProgress!!.offsetY = scrollY
+                if (scrollY >= 0) {
+                    bookProgress!!.offsetY = scrollY
+                }
+                if (pageOffsetX >= 0) {
+                    bookProgress!!.pageOffsetX = pageOffsetX
+                }
+                if (pageOffsetY >= 0) {
+                    bookProgress!!.pageOffsetY = pageOffsetY
+                }
+                if (scrollOrientation >= 0) {
+                    bookProgress!!.scrollOrientation = scrollOrientation
+                }
                 bookProgress!!.progress = currentPage * 100 / pc
                 Logcat.i(
                     Logcat.TAG,
@@ -227,6 +266,8 @@ class DocViewModel : ViewModel() {
                     return@withContext
                 } else {
                     bookProgress!!.page = currentPage
+                    bookProgress!!.pageOffsetX = 0
+                    bookProgress!!.pageOffsetY = 0
                 }
                 bookProgress!!.progress = currentPage * 100 / bookProgress!!.pageCount
                 Logcat.i(

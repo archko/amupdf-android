@@ -13,6 +13,8 @@ public interface IPageController {
 
     void updateTitle(String path);
 
+    void setOrientation(int ori);
+
     void setReflowButton(int reflow);
 
     void gotoPage(int page);

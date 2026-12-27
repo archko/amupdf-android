@@ -95,6 +95,17 @@ class BookProgress : Serializable, Comparator<BookProgress> {
     var offsetY: Int = 0
 
     /**
+     * 当前页内的偏移,相对当前页左上角.打开文档时先定位到页面,再按这个偏移恢复页内位置.
+     */
+    @JvmField
+    @ColumnInfo(name = "record_page_offset_x", defaultValue = "0")
+    var pageOffsetX: Int = 0
+
+    @JvmField
+    @ColumnInfo(name = "record_page_offset_y", defaultValue = "0")
+    var pageOffsetY: Int = 0
+
+    /**
      * 2.5.9 add auto crop,0:autocrop,1:no crop, 2:manunal crop
      */
     @JvmField
@@ -121,6 +132,13 @@ class BookProgress : Serializable, Comparator<BookProgress> {
     @JvmField
     @ColumnInfo(name = "scroll_orientation")
     var scrollOrientation = 1
+
+    /**
+     * 用户手动选择的屏幕方向,-1表示未手动选择,跟随系统当前方向.
+     */
+    @JvmField
+    @ColumnInfo(name = "screen_orientation", defaultValue = "-1")
+    var screenOrientation: Int = -1
 
     /**
      * 扫描版重排字号倍率,1.0为原始字号
@@ -185,6 +203,9 @@ class BookProgress : Serializable, Comparator<BookProgress> {
         scrollOrientation: Int,
         reflowFontSize: Float = 1.0f,
         reflowWordSpacing: Float = 0.3f,
+        pageOffsetX: Int = 0,
+        pageOffsetY: Int = 0,
+        screenOrientation: Int = -1,
     ) {
         this._id = _id
         this.index = index
@@ -210,35 +231,41 @@ class BookProgress : Serializable, Comparator<BookProgress> {
         this.scrollOrientation = scrollOrientation
         this.reflowFontSize = reflowFontSize
         this.reflowWordSpacing = reflowWordSpacing
+        this.pageOffsetX = pageOffsetX
+        this.pageOffsetY = pageOffsetY
+        this.screenOrientation = screenOrientation
     }
 
     override fun toString(): String {
         return "BookProgress{" +
-                "_id=" + _id +
-                ", index=" + index +
-                ", name='" + name + '\'' +
-                ", pageCount=" + pageCount +
-                ", size=" + size +
-                ", readTimes=" + readTimes +
-                ", progress=" + progress +
-                ", page=" + page +
-                ", scrollOrientation=" + scrollOrientation +
-                ", reflowFontSize=" + reflowFontSize +
-                ", reflowWordSpacing=" + reflowWordSpacing +
-                ", firstTimestampe=" + firstTimestampe +
-                ", lastTimestampe=" + lastTimestampe +
-                ", autoCrop=" + autoCrop +
-                ", reflow=" + reflow +
-                ", isFavorited=" + isFavorited +
-                ", inRecent=" + inRecent +
-                ", ext='" + ext + '\'' +
-                ", md5='" + md5 + '\'' +
-                ", path='" + path + '\'' +
-                ", zoomLevel=" + zoomLevel +
-                ", rotation=" + rotation +
-                ", offsetX=" + offsetX +
-                ", offsetY=" + offsetY +
-                '}'
+        "_id=" + _id +
+        ", index=" + index +
+        ", name='" + name + '\'' +
+        ", pageCount=" + pageCount +
+        ", size=" + size +
+        ", readTimes=" + readTimes +
+        ", progress=" + progress +
+        ", page=" + page +
+        ", scrollOrientation=" + scrollOrientation +
+        ", reflowFontSize=" + reflowFontSize +
+        ", reflowWordSpacing=" + reflowWordSpacing +
+        ", firstTimestampe=" + firstTimestampe +
+        ", lastTimestampe=" + lastTimestampe +
+        ", autoCrop=" + autoCrop +
+        ", reflow=" + reflow +
+        ", isFavorited=" + isFavorited +
+        ", inRecent=" + inRecent +
+        ", ext='" + ext + '\'' +
+        ", md5='" + md5 + '\'' +
+        ", path='" + path + '\'' +
+        ", zoomLevel=" + zoomLevel +
+        ", rotation=" + rotation +
+        ", offsetX=" + offsetX +
+        ", offsetY=" + offsetY +
+        ", pageOffsetX=" + pageOffsetX +
+        ", pageOffsetY=" + pageOffsetY +
+        ", screenOrientation=" + screenOrientation +
+        '}'
     }
 
     override fun compare(lhs: BookProgress, rhs: BookProgress): Int {
@@ -273,6 +300,9 @@ class BookProgress : Serializable, Comparator<BookProgress> {
         if (rotation != other.rotation) return false
         if (offsetX != other.offsetX) return false
         if (offsetY != other.offsetY) return false
+        if (pageOffsetX != other.pageOffsetX) return false
+        if (pageOffsetY != other.pageOffsetY) return false
+        if (screenOrientation != other.screenOrientation) return false
         if (autoCrop != other.autoCrop) return false
         if (reflow != other.reflow) return false
         if (isFavorited != other.isFavorited) return false
@@ -302,6 +332,9 @@ class BookProgress : Serializable, Comparator<BookProgress> {
         result = 31 * result + rotation
         result = 31 * result + offsetX
         result = 31 * result + offsetY
+        result = 31 * result + pageOffsetX
+        result = 31 * result + pageOffsetY
+        result = 31 * result + screenOrientation
         result = 31 * result + autoCrop
         result = 31 * result + reflow
         result = 31 * result + isFavorited

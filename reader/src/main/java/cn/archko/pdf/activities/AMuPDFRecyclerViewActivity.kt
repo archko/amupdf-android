@@ -76,6 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.vudroid.core.DecodeService
 import org.vudroid.core.codec.OutlineLink
@@ -251,10 +252,13 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
 
     private fun loadBook() {
         annotationManager = AnnotationManager(mPath)
+        // 阅读进度保存了方向与页内偏移,必须在创建控制器和视图前加载完成.
+        runBlocking {
+            docViewModel.loadBookProgressByPath(mPath!!)
+        }
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 mPath!!.run {
-                    docViewModel.loadBookProgressByPath(this)
                     bookmarkViewModel.loadBookmarks(this)
                     aiViewModel.loadAllConversations(this)
                 }
@@ -266,6 +270,8 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         StatusBarHelper.hideSystemUI(this)
         StatusBarHelper.setStatusBarImmerse(window)
         setFullScreen()
+
+        applyInitialScreenOrientation()
 
         setContentView(R.layout.reader)
 
@@ -281,18 +287,28 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         mReflowLayout = findViewById(R.id.reflow_layout)
 
         documentLayout = findViewById(R.id.document_layout)
+    }
 
-        // 锁定当前屏幕方向，后续由底部栏按钮手动切换
-        val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        requestedOrientation = if (portrait) {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    private fun applyInitialScreenOrientation() {
+        val savedOrientation = docViewModel.bookProgress?.screenOrientation ?: -1
+        requestedOrientation = when (savedOrientation) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> savedOrientation
+            else -> {
+                val portrait =
+                resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                if (portrait) {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                }
+            }
         }
     }
 
     private fun updateControls() {
         pageController?.apply {
+            setOrientation(docViewModel.bookProgress?.scrollOrientation ?: 1)
             updateTitle(mPath)
             update(docViewModel.getPageCount(), getCurrentPos())
             /*showReflow(docViewModel.getReflow())
@@ -381,7 +397,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                             show()
                         }
                         viewController?.getCurrentPos()
-                            ?.let { pageController?.updatePageProgress(it) }
+                        ?.let { pageController?.updatePageProgress(it) }
                         mReflowLayout.visibility = View.VISIBLE
                     }
                 } else {
@@ -391,7 +407,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                     if (pageController?.visibility() == View.VISIBLE) {
                         pageController?.hide()
                         viewController?.getCurrentPos()
-                            ?.let { pageController?.updatePageProgress(it) }
+                        ?.let { pageController?.updatePageProgress(it) }
                     } else {
                         if (viewController?.onSingleTap(ev, margin) != true) {
                             pageController?.apply {
@@ -845,18 +861,23 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     }
 
     private fun changeOri(ori: Int) {
-        docViewModel.bookProgress?.scrollOrientation = ori
+        docViewModel.storeScrollOrientation(ori)
         viewController?.setOrientation(ori)
     }
 
     private fun changeScreenOrientation() {
-        val currentlyPortrait =
-            resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        requestedOrientation = if (currentlyPortrait) {
+        val currentlyPortrait = when (requestedOrientation) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> true
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> false
+            else -> resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        }
+        val targetOrientation = if (currentlyPortrait) {
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
+        requestedOrientation = targetOrientation
+        docViewModel.storeScreenOrientation(targetOrientation)
         handler.postDelayed({
             pageController?.updateScreenOrientation()
             StatusBarHelper.hideSystemUI(this)

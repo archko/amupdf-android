@@ -55,7 +55,7 @@ open class ANormalViewController(
     protected var pageController: IPageController?,
     protected var controllerListener: ControllerListener?,
 ) :
-    OutlineListener, AViewController {
+OutlineListener, AViewController {
     private var crop: Boolean = true
     protected var cropMode: Int = CropMode.NONE
 
@@ -74,7 +74,7 @@ open class ANormalViewController(
     private var searchFragment: SearchFragment? = null
 
     private var simpleGestureListener: DocViewListener = object :
-        DocViewListener {
+    DocViewListener {
         override fun onSingleTapConfirmed(ev: MotionEvent, currentPage: Int) {
             controllerListener?.onSingleTapConfirmed(ev, currentPage)
         }
@@ -104,13 +104,13 @@ open class ANormalViewController(
     private fun initView() {
         val zoomModel = ZoomModel()
 
-        var offsetX = 0
-        var offsetY = 0
-        docViewModel.bookProgress?.run {
-            zoomModel.zoom = this.zoomLevel / 1000
-            offsetX = this.offsetX
-            offsetY = this.offsetY
-            scrollOrientation = docViewModel.bookProgress?.scrollOrientation ?: 1
+        var pageOffsetX = 0
+        var pageOffsetY = 0
+        docViewModel.bookProgress?.let { progress ->
+            zoomModel.zoom = progress.zoomLevel / 1000
+            pageOffsetX = progress.pageOffsetX
+            pageOffsetY = progress.pageOffsetY
+            scrollOrientation = progress.scrollOrientation
         }
 
         val progressModel = DecodingProgressModel()
@@ -121,8 +121,8 @@ open class ANormalViewController(
             context,
             zoomModel,
             scrollOrientation,
-            offsetX,
-            offsetY,
+            pageOffsetX,
+            pageOffsetY,
             progressModel,
             currentPageModel,
             simpleGestureListener
@@ -231,12 +231,10 @@ open class ANormalViewController(
     }
 
     private fun gotoPage(pos: Int) {
-        if (pos > 0) {
-            documentView.goToPage(
-                pos,
-                docViewModel.bookProgress!!.offsetX,
-                docViewModel.bookProgress!!.offsetY
-            )
+        if (pos >= 0) {
+            val pageOffsetX = docViewModel.bookProgress?.pageOffsetX ?: 0
+            val pageOffsetY = docViewModel.bookProgress?.pageOffsetY ?: 0
+            documentView.goToPage(pos, pageOffsetX, pageOffsetY)
         }
         //mPageControls?.hide()
     }
@@ -278,8 +276,11 @@ open class ANormalViewController(
     }
 
     override fun setOrientation(ori: Int) {
+        if (scrollOrientation == ori && documentView.oriention == ori) {
+            return
+        }
         scrollOrientation = ori
-        documentView.oriention = ori
+        documentView.setOriention(ori)
     }
 
     override fun setCrop(crop: Boolean) {
