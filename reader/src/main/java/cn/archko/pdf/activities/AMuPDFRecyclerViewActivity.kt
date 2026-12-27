@@ -385,7 +385,9 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                 if (!isDocLoaded) {
                     return false
                 }
-                if (viewMode == ViewMode.REFLOW || viewMode == ViewMode.REFLOW_SCAN) {
+                if (viewMode == ViewMode.REFLOW || viewMode == ViewMode.REFLOW_SCAN
+                    || viewMode == ViewMode.TEXT
+                ) {
                     var showFlag = false
                     if (pageController?.visibility() == View.VISIBLE) {
                         pageController?.hide()
@@ -449,7 +451,11 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         } else {
             val reflow = docViewModel.getReflow()
             viewMode = if (reflow == BookProgress.REFLOW_TXT) {
-                ViewMode.REFLOW
+                if (IntentFile.isMupdfText(mPath!!)) {
+                    ViewMode.TEXT
+                } else {
+                    ViewMode.REFLOW
+                }
             } else if (reflow == BookProgress.REFLOW_SCAN) {
                 ViewMode.REFLOW_SCAN
             } else if (docViewModel.checkCrop()) {
@@ -580,12 +586,16 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     }
 
     /**
-     * 原来不是文本重排模式,可能是没有初始化过,不确定,切换为重排模式时需要先确定文档是否支持
-     * 原来是重排模式,直接切换回来即可,切边或不切边
+     * epub/mobi/doc/docx/pptx 等可以从 MuPDF 提取文本的格式进入纯文本控制器,
+     * 其它格式保持原来的图片重排.
      */
     private fun toggleReflow() {
+        if (!IntentFile.isMupdfText(mPath!!)) {
+            toggleReflowImage()
+            return
+        }
         val reflow = docViewModel.getReflow()
-        if (reflow == BookProgress.REFLOW_TXT) {
+        if (viewMode == ViewMode.TEXT || reflow == BookProgress.REFLOW_TXT) {
             docViewModel.storeReflow(BookProgress.REFLOW_NO)
             viewMode = if (docViewModel.checkCrop()) {
                 ViewMode.CROP
@@ -596,16 +606,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                 mReflowLayout.visibility = View.GONE
             }
         } else {
-            /*val reflowMode = viewController?.reflow()
-            viewMode = if (reflowMode == BookProgress.REFLOW_TXT) {
-                ViewMode.REFLOW
-            } else {
-                ViewMode.REFLOW_SCAN
-            }
-            if (reflowMode != null) {
-                pdfViewModel.storeReflow(reflowMode)
-            }*/
-            viewMode = ViewMode.REFLOW
+            viewMode = ViewMode.TEXT
             docViewModel.storeReflow(BookProgress.REFLOW_TXT)
         }
 
@@ -915,6 +916,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
 
     private fun onCropModeSelected(mode: Int) {
         val flag = viewMode == ViewMode.REFLOW || viewMode == ViewMode.REFLOW_SCAN
+                || viewMode == ViewMode.TEXT
         if (flag) {
             return
         }

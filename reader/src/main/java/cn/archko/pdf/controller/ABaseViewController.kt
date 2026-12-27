@@ -17,6 +17,7 @@ import cn.archko.pdf.core.widgets.ViewerDividerItemDecoration
 import cn.archko.pdf.listeners.AViewController
 import cn.archko.pdf.listeners.OutlineListener
 import cn.archko.pdf.viewmodel.DocViewModel
+import cn.archko.pdf.widgets.PdfRecyclerView
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -55,11 +56,15 @@ OutlineListener, AViewController {
         }
     }
 
+    protected open fun createRecyclerView(): ARecyclerView {
+        return ARecyclerView(context)
+    }
+
     private fun initView() {
         scrollOrientation =
         docViewModel.bookProgress?.scrollOrientation ?: LinearLayoutManager.VERTICAL
         mGestureDetector = GestureDetector(context, MySimpleOnGestureListener())
-        mRecyclerView = ARecyclerView(context)//contentView.findViewById(R.id.recycler_view)
+        mRecyclerView = createRecyclerView()
         with(mRecyclerView) {
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             isNestedScrollingEnabled = false
@@ -83,7 +88,15 @@ OutlineListener, AViewController {
 
         initStyleControls()
 
-        addGesture()
+        if (mRecyclerView is PdfRecyclerView) {
+            (mRecyclerView as PdfRecyclerView).apply {
+                setZoomEnabled(true)
+                setMaxZoom(4f)
+                gestureDetector = mGestureDetector
+            }
+        } else {
+            addGesture()
+        }
     }
 
     protected open fun showPasswordDialog() {
@@ -270,6 +283,7 @@ OutlineListener, AViewController {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         mRecyclerView.stopScroll()
+        (mRecyclerView as? PdfRecyclerView)?.resetZoom()
         mRecyclerView.adapter?.notifyDataSetChanged()
     }
 

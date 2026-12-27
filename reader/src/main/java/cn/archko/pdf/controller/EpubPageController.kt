@@ -57,7 +57,7 @@ class EpubPageController(
         ttsButton.visibility = View.VISIBLE
         selectButton.setVisibility(View.VISIBLE);
         penButton.setVisibility(View.VISIBLE);
-        reflowButton.visibility = View.GONE
+        reflowButton.visibility = View.VISIBLE
         imageButton.visibility = View.GONE
         autoCropButton.visibility = View.VISIBLE
         outlineButton.visibility = View.VISIBLE

@@ -262,11 +262,11 @@ object IntentFile {
         try {
             if (uri.scheme == "content") {
                 val cursor = context?.contentResolver
-                    ?.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 try {
                     if (cursor != null && cursor.moveToFirst()) {
                         result =
-                            cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+                        cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
                     }
                 } finally {
                     cursor!!.close()
@@ -637,6 +637,22 @@ object IntentFile {
 
     fun isDoc(path: String): Boolean {
         return path.endsWith(".doc", true)
+    }
+
+    fun isPptx(path: String): Boolean {
+        return path.endsWith(".pptx", true)
+    }
+
+    fun isXlsx(path: String): Boolean {
+        return path.endsWith(".xlsx", true)
+    }
+
+    /**
+     * 可由 MuPDF 提取文本的格式.
+     */
+    fun isMupdfText(path: String): Boolean {
+        return isEpub(path) || isMobi(path) || isDocx(path) || isDoc(path)
+        || isPptx(path) || isXlsx(path)
     }
 
     fun isDjvu(name: String): Boolean {

@@ -7,6 +7,7 @@ import android.widget.RelativeLayout
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.awidget.ARecyclerView
 import androidx.recyclerview.awidget.LinearLayoutManager
 import cn.archko.pdf.adapters.MuPDFTextAdapter
 import cn.archko.pdf.core.common.Logcat
@@ -16,6 +17,7 @@ import cn.archko.pdf.listeners.AViewController
 import cn.archko.pdf.listeners.OutlineListener
 import cn.archko.pdf.viewmodel.DocViewModel
 import cn.archko.pdf.viewmodel.TextViewModel
+import cn.archko.pdf.widgets.PdfRecyclerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -44,9 +46,13 @@ OutlineListener, AViewController {
 
     private var viewModel = TextViewModel()
 
+    protected override fun createRecyclerView(): ARecyclerView {
+        return PdfRecyclerView(context)
+    }
+
     override fun loadDocument() {
         scope.launch {
-            viewModel.loadTextDoc(mPath)
+            viewModel.loadTextDoc(context, mPath)
             context.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.textFlow.collect {
                     doLoadDoc(it.list)
@@ -58,6 +64,7 @@ OutlineListener, AViewController {
     private fun doLoadDoc(list: List<ReflowBean>?) {
         initReflowMode(docViewModel.getCurrentPage())
         (mRecyclerView.adapter as MuPDFTextAdapter).data = list
+        mRecyclerView.adapter?.notifyDataSetChanged()
 
         docViewModel.setPageCount(viewModel.countPages())
         controllerListener?.doLoadedDoc(
