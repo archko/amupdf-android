@@ -51,8 +51,8 @@ public class PdfDocument implements CodecDocument {
             if (IntentFile.INSTANCE.isReflowable(fname)) {
                 ReflowStyle style = FontCSSGenerator.INSTANCE.getReflowStyle();
                 core.style(true, FontCSSGenerator.INSTANCE.generateReflowCSS(style));
-                int w = Utils.getScreenWidthPixelWithOrientation(App.Companion.getInstance());
-                int h = Utils.getScreenHeightPixelWithOrientation(App.Companion.getInstance());
+                int w = Utils.getScreenWidthPixelPortrait(App.Companion.getInstance());
+                int h = Utils.getScreenHeightPixelPortrait(App.Companion.getInstance());
                 float fontSize = style.getFontSize() > 0f
                         ? style.getFontSize() : FontCSSGenerator.INSTANCE.getDefFontSize();
                 core.layout(w, h, fontSize);

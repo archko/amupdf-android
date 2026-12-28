@@ -41,8 +41,8 @@ public class EpubDocument extends PdfDocument {
         String css = FontCSSGenerator.INSTANCE.generateReflowCSS(style);
         Logcat.d("应用自定义CSS", css);
         doc.style(true, css);
-        int w = Utils.getScreenWidthPixelWithOrientation(App.Companion.getInstance());
-        int h = Utils.getScreenHeightPixelWithOrientation(App.Companion.getInstance());
+        int w = Utils.getScreenWidthPixelPortrait(App.Companion.getInstance());
+        int h = Utils.getScreenHeightPixelPortrait(App.Companion.getInstance());
         float fontSize = style.getFontSize() > 0f
                 ? style.getFontSize() : FontCSSGenerator.INSTANCE.getDefFontSize();
         System.out.printf("relayout w:%s, h:%s, font:%s%n", w, h, fontSize);
@@ -61,8 +61,8 @@ public class EpubDocument extends PdfDocument {
                 String css = FontCSSGenerator.INSTANCE.generateReflowCSS(style);
                 Logcat.d("应用自定义CSS", css);
                 document.style(true, css);
-                int w = Utils.getScreenWidthPixelWithOrientation(App.Companion.getInstance());
-                int h = Utils.getScreenHeightPixelWithOrientation(App.Companion.getInstance());
+                int w = Utils.getScreenWidthPixelPortrait(App.Companion.getInstance());
+                int h = Utils.getScreenHeightPixelPortrait(App.Companion.getInstance());
                 float fontSize = style.getFontSize() > 0f
                         ? style.getFontSize() : FontCSSGenerator.INSTANCE.getDefFontSize();
                 System.out.printf("w:%s, h:%s, font:%s, open:%s%n", w, h, fontSize, fname);

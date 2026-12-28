@@ -75,6 +75,26 @@ public class Utils {
         return width;
     }
 
+    /**
+     * 流式文档（epub/mobi 等）的 MuPDF layout 宽度。
+     * 无论当前屏幕方向如何，始终使用竖屏尺寸，避免横屏时按横屏排版。
+     */
+    public static int getScreenWidthPixelPortrait(Context context) {
+        int width = getScreenWidthPixelWithOrientation(context);
+        int height = getScreenHeightPixelWithOrientation(context);
+        return Math.min(width, height);
+    }
+
+    /**
+     * 流式文档（epub/mobi 等）的 MuPDF layout 高度。
+     * 无论当前屏幕方向如何，始终使用竖屏尺寸，避免横屏时按横屏排版。
+     */
+    public static int getScreenHeightPixelPortrait(Context context) {
+        int width = getScreenWidthPixelWithOrientation(context);
+        int height = getScreenHeightPixelWithOrientation(context);
+        return Math.max(width, height);
+    }
+
     public static int getDensityDpi(Context context) {
         DisplayMetrics dm = new DisplayMetrics();
         WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
