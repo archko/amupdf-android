@@ -497,13 +497,17 @@ OutlineListener, AViewController {
                 savePos,
                 documentView.zoomModel.zoom * 1000f,
                 documentView.scrollX,
-                documentView.scrollY
+                documentView.scrollY,
+                documentView.getCurrentPageOffsetX(),
+                documentView.getCurrentPageOffsetY(),
+                documentView.getOriention()
             )
         }
     }
 
     override fun onDestroy() {
         Logcat.d("normal.onDestroy")
+        thumbnailView?.release()
         decodeService?.recycle()
     }
 

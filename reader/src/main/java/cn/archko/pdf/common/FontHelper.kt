@@ -48,9 +48,11 @@ class FontHelper(
         fontBean?.fontName = fontName
 
         if (fontType == PdfOptionRepository.CUSTOM) {
-            fontBean?.file = File(FileUtils.getStoragePath(PdfOptionRepository.FONT_DIR + fontName))
-            typeface = createFont(fontName)
+            val fontFile = resolveFontFile(fontName)
+            fontBean?.file = fontFile
+            typeface = fontFile?.let { createFontByPath(it.absolutePath) }
         } else {
+            fontBean?.file = null
             when (fontType) {
                 PdfOptionRepository.DEFAULT -> typeface = Typeface.DEFAULT
                 PdfOptionRepository.SANS_SERIF -> typeface = Typeface.SANS_SERIF
@@ -77,15 +79,38 @@ class FontHelper(
 
     companion object {
 
+        private fun resolveFontFile(fontName: String?): File? {
+            if (fontName.isNullOrEmpty()) {
+                return null
+            }
+            val direct = File(fontName)
+            if (direct.isAbsolute && direct.exists()) {
+                return direct
+            }
+            val sdcardFile = File(FileUtils.getStoragePath(PdfOptionRepository.FONT_DIR + fontName))
+            if (sdcardFile.exists()) {
+                return sdcardFile
+            }
+            for (dir in PdfOptionRepository.SYSTEM_FONT_DIRS) {
+                val systemFile = File(dir, fontName)
+                if (systemFile.exists()) {
+                    return systemFile
+                }
+            }
+            return null
+        }
+
         fun createFont(fontName: String?): Typeface? {
-            val fontPath = FileUtils.getStoragePath(PdfOptionRepository.FONT_DIR + fontName)
-            return if (!File(fontPath).exists()) {
-                null
-            } else Typeface.createFromFile(fontPath)
+            val fontFile = resolveFontFile(fontName) ?: return null
+            return createFontByPath(fontFile.absolutePath)
         }
 
         fun createFontByPath(fontPath: String): Typeface? {
-            return Typeface.createFromFile(fontPath)
+            return try {
+                Typeface.createFromFile(fontPath)
+            } catch (e: Exception) {
+                null
+            }
         }
     }
 }

@@ -40,59 +40,85 @@ class ThumbnailView(
     var document: CodecDocument? = null
     private var selectedPosition: Int = 0
     private var layoutManager: LinearLayoutManager? = null
+    private var isLoading: Boolean = false
+    private var released: Boolean = false
 
     private fun loadDoc() {
-        val iView = object : IView {
-            override fun getWidth(): Int {
-                return recyclerView.width
-            }
-
-            override fun getHeight(): Int {
-                return recyclerView.height
-            }
+        val docPath = path ?: return
+        if (isLoading || released) {
+            return
         }
-        path?.let {
-            val codecContext = DecodeServiceBase.openContext(it)
+        isLoading = true
+        AppExecutors.instance.diskIO().execute {
+            val codecContext = DecodeServiceBase.openContext(docPath)
             if (null == codecContext) {
-                Toast.makeText(context, "open file error", Toast.LENGTH_SHORT).show()
-                return@let
+                AppExecutors.instance.mainThread().execute {
+                    isLoading = false
+                    Toast.makeText(context, "open file error", Toast.LENGTH_SHORT).show()
+                }
+                return@execute
             }
-            decodeService = DocDecodeService(codecContext)
-            decodeService!!.setContainerView(iView)
-            pdfAdapter = MupdfAdapter(
-                decodeService!!,
-                context,
-                recyclerView,
-                crop,
-                clickListener
-            )
-            layoutManager = LinearLayoutManager(context)
-            recyclerView.layoutManager = layoutManager
-            recyclerView.adapter = pdfAdapter
-            recyclerView.setHasFixedSize(true)
+            val service = DocDecodeService(codecContext)
+            val iView = object : IView {
+                override fun getWidth(): Int {
+                    return recyclerView.width
+                }
 
-            document = decodeService!!.open(it, true)
-            pdfAdapter?.notifyDataSetChanged()
+                override fun getHeight(): Int {
+                    return recyclerView.height
+                }
+            }
+            service.setContainerView(iView)
+            val doc = service.open(docPath, true)
+            AppExecutors.instance.mainThread().execute {
+                isLoading = false
+                if (released || null == doc) {
+                    service.recycle()
+                    if (!released) {
+                        Toast.makeText(context, "open file error", Toast.LENGTH_SHORT).show()
+                    }
+                    return@execute
+                }
+                decodeService = service
+                document = doc
+                pdfAdapter = MupdfAdapter(
+                    service,
+                    context,
+                    recyclerView,
+                    crop,
+                    clickListener
+                )
+                layoutManager = LinearLayoutManager(context)
+                recyclerView.layoutManager = layoutManager
+                recyclerView.adapter = pdfAdapter
+                recyclerView.setHasFixedSize(true)
+                pdfAdapter?.notifyDataSetChanged()
+                applySelectedPosition(selectedPosition)
+            }
         }
     }
 
     fun gotoPage(position: Int) {
-        if (null != document) {
-            scrollToPosition(position)
+        selectedPosition = position
+        if (null != document && null != pdfAdapter) {
+            applySelectedPosition(position)
         } else {
             loadDoc()
-            scrollToPosition(position)
         }
     }
 
-    private fun scrollToPosition(position: Int) {
-        if (selectedPosition == position) {
-            return
-        }
-        this.selectedPosition = position
+    private fun applySelectedPosition(position: Int) {
         pdfAdapter?.setPosition(position)
-        layoutManager?.scrollToPositionWithOffset(position, 120)
-        pdfAdapter?.notifyDataSetChanged()
+        layoutManager?.scrollToPositionWithOffset(position, if (position == 0) 0 else 120)
+    }
+
+    fun release() {
+        released = true
+        recyclerView.adapter = null
+        pdfAdapter = null
+        document = null
+        decodeService?.recycle()
+        decodeService = null
     }
 
     fun setPath(path: String) {
@@ -146,7 +172,7 @@ class ThumbnailView(
 
         override fun onViewRecycled(holder: ARecyclerView.ViewHolder) {
             super.onViewRecycled(holder)
-            (holder as PdfHolder).view.setImageBitmap(null)
+            (holder as PdfHolder).onRecycle()
         }
 
         private val selectedPaint = selectedPaint()
@@ -160,7 +186,17 @@ class ThumbnailView(
         }
 
         fun setPosition(i: Int) {
+            if (selectedPosition == i) {
+                return
+            }
+            val old = selectedPosition
             selectedPosition = i
+            if (old in 0 until itemCount) {
+                notifyItemChanged(old)
+            }
+            if (i in 0 until itemCount) {
+                notifyItemChanged(i)
+            }
         }
 
         inner class AImageView(context: Context) :
@@ -178,17 +214,46 @@ class ThumbnailView(
 
         inner class PdfHolder(var view: AImageView) : ARecyclerView.ViewHolder(view) {
 
+            @Volatile
             private var index = -1
+
+            @Volatile
+            private var bindToken = 0
+            private var pendingRunnable: Runnable? = null
+            private var decodeKey: String? = null
+
             private fun updateImage(bmp: Bitmap?) {
                 view.setImageBitmap(bmp)
             }
 
+            private fun cancelPending() {
+                pendingRunnable?.let { view.removeCallbacks(it) }
+                pendingRunnable = null
+            }
+
+            private fun stopDecoding() {
+                decodeKey?.let { decodeService.stopDecoding(it) }
+                decodeKey = null
+            }
+
+            fun onRecycle() {
+                cancelPending()
+                bindToken++
+                index = -1
+                stopDecoding()
+                updateImage(null)
+            }
+
             fun onBind(position: Int) {
+                cancelPending()
+                bindToken++
                 index = position
+                val token = bindToken
+                stopDecoding()
                 view.isSelectedPos = (selectedPosition == position)
                 val aPage = decodeService.getAPage(position)
-
-                val cacheKey = "crop-$crop-$position-${aPage}"
+                val width = viewWidth()
+                val cacheKey = "thumb-$crop-$position-$width-${aPage.index}"
 
                 view.setOnClickListener { clickListener.click(view, position) }
 
@@ -198,41 +263,53 @@ class ThumbnailView(
                     updateImage(bmp)
                     return
                 }
+                updateImage(null)
 
-                val callback = object : DecodeService.DecodeCallback {
-                    override fun decodeComplete(bitmap: Bitmap?, param: Boolean, args: Any?) {
-                        Log.d(
-                            "TAG",
-                            String.format(
-                                "decode callback:index:%s-%s, w-h:%s-%s, key:%s",
-                                index,
-                                crop,
-                                bitmap?.width,
-                                bitmap?.height,
-                                cacheKey,
+                val runnable = Runnable {
+                    pendingRunnable = null
+                    if (index != position || token != bindToken) {
+                        return@Runnable
+                    }
+                    val callback = object : DecodeService.DecodeCallback {
+                        override fun decodeComplete(bitmap: Bitmap?, param: Boolean, args: Any?) {
+                            Log.d(
+                                "TAG",
+                                String.format(
+                                    "decode callback:index:%s-%s, w-h:%s-%s, key:%s",
+                                    position,
+                                    crop,
+                                    bitmap?.width,
+                                    bitmap?.height,
+                                    cacheKey,
+                                )
                             )
-                        )
-                        AppExecutors.instance.mainThread().execute {
-                            updateImage(bitmap)
+                            AppExecutors.instance.mainThread().execute {
+                                if (index == position && token == bindToken) {
+                                    updateImage(bitmap)
+                                }
+                            }
+                        }
+
+                        override fun shouldRender(pageNumber: Int, param: Boolean): Boolean {
+                            return index == pageNumber && token == bindToken
                         }
                     }
 
-                    override fun shouldRender(index: Int, param: Boolean): Boolean {
-                        return this@PdfHolder.index == index
-                    }
+                    decodeKey = cacheKey
+                    decodeService.decodePage(
+                        cacheKey,
+                        null,
+                        crop,
+                        position,
+                        callback,
+                        1f,
+                        RectF(0f, 0f, 1f, 1f),
+                        0,
+                        1f
+                    )
                 }
-
-                decodeService.decodePage(
-                    cacheKey,
-                    null,
-                    crop,
-                    index,
-                    callback,
-                    1f,
-                    RectF(0f, 0f, 1f, 1f),
-                    0,
-                    1f
-                )
+                pendingRunnable = runnable
+                view.postDelayed(runnable, ThumbnailView.DECODE_DELAY_MS)
             }
         }
     }
@@ -240,5 +317,6 @@ class ThumbnailView(
     companion object {
 
         const val TAG = "ThumbnailView"
+        const val DECODE_DELAY_MS = 120L
     }
 }
