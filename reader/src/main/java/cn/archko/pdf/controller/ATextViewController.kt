@@ -81,7 +81,7 @@ OutlineListener, AViewController {
 
         val pageOffset = getSavedPageOffset()
         if (pos > 0 || pageOffset > 0) {
-            val layoutManager = mRecyclerView.layoutManager
+            val layoutManager = mRecyclerView.layoutManager as LinearLayoutManager
             layoutManager!!.scrollToPositionWithOffset(pos, -pageOffset)
             val vto: ViewTreeObserver = mRecyclerView.viewTreeObserver
             vto.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
