@@ -13,6 +13,7 @@ object FontCSSGenerator {
 
     private const val DEFAULT_PAGE_MARGIN_PX = 10
     private const val ENABLED_PAGE_MARGIN_PX = 30
+    private const val DEFAULT_LINE_HEIGHT = 1.45f
 
     fun getDefFontSize(): Float {
         val fontSize = (8.5f * Utils.getDensityDpi(App.instance!!) / 72)
@@ -127,6 +128,7 @@ object FontCSSGenerator {
             appendLine("* {")
             appendLine("    margin: 0 !important;")
             appendLine("    padding: 0 !important;")
+            appendLine("    line-height: ${DEFAULT_LINE_HEIGHT} !important;")
             appendLine("}")
 
             val weight = style.fontWeight.coerceIn(100, 900)
@@ -168,6 +170,7 @@ object FontCSSGenerator {
             appendLine("* {")
             appendLine("    margin: 0 !important;")
             appendLine("    padding: 0 !important;")
+            appendLine("    line-height: ${DEFAULT_LINE_HEIGHT} !important;")
             appendLine("}")
         }
         return buffer.toString()

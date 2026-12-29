@@ -826,6 +826,21 @@ mobi_toc_free(fz_context *ctx, mobi_toc_list *toc)
 }
 
 static void
+mobi_toc_append(fz_context *ctx, mobi_toc_list *toc, uint32_t fp, int depth, char *title)
+{
+	if (toc->len == toc->cap)
+	{
+		int newcap = toc->cap ? toc->cap * 2 : 16;
+		toc->items = fz_realloc_array(ctx, toc->items, newcap, mobi_toc_entry);
+		toc->cap = newcap;
+	}
+	toc->items[toc->len].filepos = fp;
+	toc->items[toc->len].depth = depth;
+	toc->items[toc->len].title = title;
+	++toc->len;
+}
+
+static void
 mobi_toc_add(fz_context *ctx, mobi_toc_list *toc, uint32_t fp, int depth, char *title)
 {
 	if (toc->len > 0 &&
@@ -840,16 +855,7 @@ mobi_toc_add(fz_context *ctx, mobi_toc_list *toc, uint32_t fp, int depth, char *
 		fz_free(ctx, title);
 		return;
 	}
-	if (toc->len == toc->cap)
-	{
-		int newcap = toc->cap ? toc->cap * 2 : 16;
-		toc->items = fz_realloc_array(ctx, toc->items, newcap, mobi_toc_entry);
-		toc->cap = newcap;
-	}
-	toc->items[toc->len].filepos = fp;
-	toc->items[toc->len].depth = depth;
-	toc->items[toc->len].title = title;
-	++toc->len;
+	mobi_toc_append(ctx, toc, fp, depth, title);
 }
 
 static int
@@ -961,6 +967,84 @@ mobi_find_toc_start(const unsigned char *data, size_t len)
 		}
 	}
 	return len;
+}
+
+/* Locate title text in the book body, skipping markup. Used to fix up
+ * guide references whose filepos points at an enclosing heading. */
+static size_t
+mobi_find_text_offset(const unsigned char *data, size_t len, size_t from, const char *title)
+{
+	size_t tlen = strlen(title);
+	size_t i = from;
+	if (tlen == 0 || from >= len)
+		return len;
+	while (i + tlen <= len)
+	{
+		if (data[i] == '<')
+		{
+			size_t te = mobi_find_tag_end(data, len, i);
+			if (te <= i)
+				break;
+			i = te;
+			continue;
+		}
+		if (data[i] == (unsigned char)title[0] && memcmp(data + i, title, tlen) == 0)
+			return i;
+		++i;
+	}
+	return len;
+}
+
+/* Some converters put the complete table of contents in the <guide> as a
+ * list of <reference title="..." type="text" filepos="..."> entries instead
+ * of an HTML TOC page with <a filepos="..."> links. Use those as a fallback. */
+static void
+mobi_parse_guide_entries(fz_context *ctx, const unsigned char *data, size_t len, mobi_toc_list *toc)
+{
+	size_t g = mobi_find_ci(data, len, 0, "<guide");
+	size_t gend, i;
+	uint32_t prev_fp = 0;
+	uint32_t last_fp = 0;
+	int have_prev = 0;
+
+	if (g >= len)
+		return;
+	gend = mobi_find_ci(data, len, g, "</guide");
+	if (gend >= len)
+		gend = len;
+	i = g + 6;
+	while (i < gend)
+	{
+		size_t r = mobi_find_ci(data, gend, i, "<reference");
+		size_t re;
+		char title[512];
+		uint32_t fp;
+		if (r >= gend)
+			break;
+		re = mobi_find_tag_end(data, len, r);
+		if (re <= r)
+			break;
+		if (mobi_tag_get_attr(data, r, re, "title", title, sizeof title) &&
+			mobi_tag_get_uint_attr(data, r, re, "filepos", &fp) &&
+			fp < len && title[0])
+		{
+			uint32_t target = fp;
+			/* Consecutive entries sharing a filepos (typically the first
+			 * subsection under a heading) point at the parent heading. Find
+			 * the actual heading text after the previous entry. */
+			if (have_prev && fp == prev_fp && last_fp + 1 < len)
+			{
+				size_t found = mobi_find_text_offset(data, len, last_fp + 1, title);
+				if (found < len)
+					target = (uint32_t)found;
+			}
+			mobi_toc_append(ctx, toc, target, 0, fz_strdup(ctx, title));
+			last_fp = target;
+			prev_fp = fp;
+			have_prev = 1;
+		}
+		i = re;
+	}
 }
 
 static void
@@ -1213,6 +1297,8 @@ mobi_fix_mobi6_html(fz_context *ctx, fz_buffer *in, const char *title, fz_outlin
 		}
 		if (toc.len == 0)
 			mobi_parse_toc_entries(ctx, data, len, 0, len, &toc);
+		if (toc.len == 0)
+			mobi_parse_guide_entries(ctx, data, len, &toc);
 		out = mobi_rewrite_mobi6_html(ctx, in, &toc, title);
 		outline = mobi_build_outline_from_toc(ctx, &toc);
 	}

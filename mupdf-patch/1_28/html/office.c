@@ -76,7 +76,14 @@ typedef struct
 	float content_left;
 
 	char *title;
+
+	/* Paragraph styles from word/styles.xml, used to resolve heading levels. */
+	struct docx_style *styles;
+	int styles_len;
 } doc_info;
+
+static char *make_absolute_path(fz_context *ctx, const char *abs, const char *rel);
+static fz_xml *try_parse_xml_archive_entry(fz_context *ctx, fz_archive *arch, const char *filename, int preserve_white);
 
 static void
 doc_escape(fz_context *ctx, fz_output *output, const char *str_)
@@ -213,43 +220,222 @@ paragraph_align_css(const char *val)
 	return NULL;
 }
 
-/* Map a Word named paragraph style to a heading level (1..6), or 0. */
-static int
-docx_style_heading_level(const char *val)
+typedef struct docx_style
 {
-	if (val == NULL)
+	char *id;
+	char *name;
+	char *based_on;
+	int outline_lvl; /* -1 if not specified in the style */
+} docx_style;
+
+static const char *
+docx_att(fz_xml *node, const char *prefixed, const char *bare)
+{
+	const char *val = fz_xml_att(node, prefixed);
+	if (val == NULL && bare)
+		val = fz_xml_att(node, bare);
+	return val;
+}
+
+static void
+docx_free_styles(fz_context *ctx, doc_info *info)
+{
+	int i;
+	for (i = 0; i < info->styles_len; ++i)
+	{
+		fz_free(ctx, info->styles[i].id);
+		fz_free(ctx, info->styles[i].name);
+		fz_free(ctx, info->styles[i].based_on);
+	}
+	fz_free(ctx, info->styles);
+	info->styles = NULL;
+	info->styles_len = 0;
+}
+
+/* Match "heading 1".."heading 9", "heading1".."heading9", and the
+ * localized Chinese equivalents "标题 1".."标题 9". */
+static int
+docx_style_name_heading(const char *val)
+{
+	const char *p = val;
+	int n;
+
+	if (p == NULL)
 		return 0;
 
-	if (!strcmp(val, "Heading1") || !strcmp(val, "heading 1") || !strcmp(val, "Heading 1"))
-		return 1;
-	if (!strcmp(val, "Heading2") || !strcmp(val, "heading 2") || !strcmp(val, "Heading 2"))
-		return 2;
-	if (!strcmp(val, "Heading3") || !strcmp(val, "heading 3") || !strcmp(val, "Heading 3"))
-		return 3;
-	if (!strcmp(val, "Heading4") || !strcmp(val, "heading 4") || !strcmp(val, "Heading 4"))
-		return 4;
-	if (!strcmp(val, "Heading5") || !strcmp(val, "heading 5") || !strcmp(val, "Heading 5"))
-		return 5;
-	if (!strcmp(val, "Heading6") || !strcmp(val, "heading 6") || !strcmp(val, "Heading 6"))
-		return 6;
+	while (*p == ' ' || *p == '\t')
+		++p;
 
-	/* Some generators use the bare level number as the style name. */
-	if (val[0] >= '1' && val[0] <= '6' && val[1] == '\0')
-		return val[0] - '0';
+	if (fz_strncasecmp(p, "heading", 7) == 0)
+		p += 7;
+	else if (memcmp(p, "\xe6\xa0\x87\xe9\xa2\x98", 6) == 0)
+		p += 6;
+	else
+		return 0;
+
+	while (*p == ' ' || *p == '\t')
+		++p;
+
+	n = *p - '0';
+	if (n >= 1 && n <= 9 && p[1] == 0)
+		return n;
 
 	return 0;
 }
 
-/* Determine the heading level of a DOCX w:p. w:outlineLvl is the reliable
- * source; a named Heading1..6 style is the fallback. Returns 0 for body
- * text, otherwise 1..6. */
+static void
+docx_add_style(fz_context *ctx, doc_info *info, const char *id,
+	const char *name, const char *based_on, int outline_lvl)
+{
+	docx_style *style;
+
+	info->styles = fz_realloc_array(ctx, info->styles, info->styles_len + 1, docx_style);
+	style = &info->styles[info->styles_len];
+	memset(style, 0, sizeof(*style));
+	style->outline_lvl = outline_lvl;
+	info->styles_len++;
+
+	style->id = fz_strdup(ctx, id);
+	style->name = name ? fz_strdup(ctx, name) : NULL;
+	style->based_on = based_on ? fz_strdup(ctx, based_on) : NULL;
+}
+
+/* Load paragraph style definitions so heading detection does not depend on
+ * style IDs being named "Heading1". Word commonly stores headings as
+ * styleId="1", "2", ... with the actual name/outline level in styles.xml. */
+static void
+load_docx_styles(fz_context *ctx, fz_archive *arch, fz_xml *rels,
+	const char *file, doc_info *info)
+{
+	char *resolved = NULL;
+	fz_xml *xml = NULL;
+	fz_xml *pos = NULL;
+	const char *target = NULL;
+
+	docx_free_styles(ctx, info);
+
+	fz_var(xml);
+	fz_var(resolved);
+
+	fz_try(ctx)
+	{
+		if (rels)
+		{
+			pos = fz_xml_find_dfs(rels, "Relationship", "Type",
+				"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles");
+			if (pos == NULL)
+				pos = fz_xml_find_dfs(rels, "Relationship", "Type",
+					"http://schemas.openxmlformats.org/officeDocument/2006/relationships/style");
+			if (pos)
+				target = fz_xml_att(pos, "Target");
+		}
+
+		if (target)
+			resolved = make_absolute_path(ctx, file, target);
+		else
+			resolved = make_absolute_path(ctx, file, "styles.xml");
+
+		xml = try_parse_xml_archive_entry(ctx, arch, resolved, 1);
+		if (xml == NULL)
+			break;
+
+		pos = fz_xml_find_dfs(xml, "style", NULL, NULL);
+		while (pos)
+		{
+			const char *type = docx_att(pos, "w:type", "type");
+			const char *id = docx_att(pos, "w:styleId", "styleId");
+
+			if (id && (type == NULL || !strcmp(type, "paragraph")))
+			{
+				fz_xml *node;
+				const char *name = NULL;
+				const char *based_on = NULL;
+				int outline_lvl = -1;
+
+				node = fz_xml_find_down(pos, "name");
+				if (node)
+					name = docx_att(node, "w:val", "val");
+
+				node = fz_xml_find_down(pos, "basedOn");
+				if (node)
+					based_on = docx_att(node, "w:val", "val");
+
+				node = fz_xml_find_down(pos, "pPr");
+				if (node)
+				{
+					node = fz_xml_find_down(node, "outlineLvl");
+					if (node)
+					{
+						const char *val = docx_att(node, "w:val", "val");
+						if (val)
+							outline_lvl = fz_atoi(val);
+					}
+				}
+
+				docx_add_style(ctx, info, id, name, based_on, outline_lvl);
+			}
+
+			pos = fz_xml_find_next_dfs(pos, "style", NULL, NULL);
+		}
+	}
+	fz_always(ctx)
+	{
+		fz_drop_xml(ctx, xml);
+		fz_free(ctx, resolved);
+	}
+	fz_catch(ctx)
+	{
+		fz_rethrow(ctx);
+	}
+}
+
+static docx_style *
+find_docx_style(doc_info *info, const char *id)
+{
+	int i;
+	if (id == NULL)
+		return NULL;
+	for (i = 0; i < info->styles_len; ++i)
+		if (info->styles[i].id && !strcmp(info->styles[i].id, id))
+			return &info->styles[i];
+	return NULL;
+}
+
+/* Resolve a paragraph style ID to a heading level (1..6), following the
+ * basedOn chain. Explicit outlineLvl wins over the style name. */
 static int
-get_docx_heading_level(fz_xml *p)
+docx_style_heading_level(doc_info *info, const char *id)
+{
+	int guard = 0;
+	while (id && id[0] && guard++ < 32)
+	{
+		docx_style *style = find_docx_style(info, id);
+		int level;
+		if (style == NULL)
+			return docx_style_name_heading(id);
+		if (style->outline_lvl >= 0)
+		{
+			if (style->outline_lvl < 6)
+				return style->outline_lvl + 1;
+			return 0; /* 9 = body text */
+		}
+		level = docx_style_name_heading(style->name);
+		if (level >= 1 && level <= 6)
+			return level;
+		id = style->based_on;
+	}
+	return 0;
+}
+
+/* Determine the heading level of a DOCX w:p. A direct w:outlineLvl is the
+ * most reliable source; otherwise resolve w:pStyle through styles.xml.
+ * Returns 0 for body text, otherwise 1..6. */
+static int
+get_docx_heading_level(doc_info *info, fz_xml *p)
 {
 	fz_xml *pPr;
 	fz_xml *node;
 	const char *val;
-	int level;
 
 	if (p == NULL)
 		return 0;
@@ -261,24 +447,22 @@ get_docx_heading_level(fz_xml *p)
 	node = fz_xml_find_down(pPr, "outlineLvl");
 	if (node)
 	{
-		val = fz_xml_att(node, "w:val");
-		if (val == NULL)
-			val = fz_xml_att(node, "val");
+		val = docx_att(node, "w:val", "val");
 		if (val)
 		{
-			level = fz_atoi(val) + 1;
-			if (level >= 1 && level <= 6)
-				return level;
+			int level = fz_atoi(val);
+			if (level >= 0 && level < 6)
+				return level + 1;
+			if (level >= 6 && level <= 9)
+				return 0; /* explicit body text */
 		}
 	}
 
 	node = fz_xml_find_down(pPr, "pStyle");
 	if (node)
 	{
-		val = fz_xml_att(node, "w:val");
-		if (val == NULL)
-			val = fz_xml_att(node, "val");
-		return docx_style_heading_level(val);
+		val = docx_att(node, "w:val", "val");
+		return docx_style_heading_level(info, val);
 	}
 
 	return 0;
@@ -578,7 +762,7 @@ process_doc_stream(fz_context *ctx, fz_xml *xml, fz_xml *rels, const char *file,
 			}
 			else if (fz_xml_is_tag(pos, "p"))
 			{
-				int heading_level = get_docx_heading_level(pos);
+				int heading_level = get_docx_heading_level(info, pos);
 				fz_xml *pPr = fz_xml_find_down(pos, "pPr");
 				fz_xml *pStyle = pPr ? fz_xml_find_down(pPr, "pStyle") : NULL;
 				const char *style_val = NULL;
@@ -1821,6 +2005,7 @@ process_office_document(fz_context *ctx, fz_archive *arch, const char *file, doc
 		/* Let's try it as word. */
 		{
 			compute_doc_content_width(ctx, xml, info);
+			load_docx_styles(ctx, arch, rels, file, info);
 			load_footnotes(ctx, arch, rels, info, file);
 			process_doc_stream(ctx, xml, rels, file, info, 1);
 		}
@@ -1976,6 +2161,7 @@ fz_office_to_html(fz_context *ctx, fz_html_font_set *set, fz_buffer *buffer_in, 
 		for (i = 0; i < info.footnotes_len; ++i)
 			fz_free(ctx, info.footnotes[i]);
 		fz_free(ctx, info.footnotes);
+		docx_free_styles(ctx, &info);
 		fz_drop_output(ctx, info.out);
 		fz_free(ctx, info.label);
 		fz_drop_archive(ctx, archive);

@@ -88,16 +88,34 @@ htdoc_count_pages(fz_context *ctx, fz_document *doc_, int chapter)
 }
 
 static void
-htdoc_update_outline(fz_context *ctx, fz_document *doc, fz_outline *node)
+htdoc_update_outline(fz_context *ctx, fz_document *doc, fz_outline **link, int dedupe)
 {
-	while (node)
+	fz_outline *node, *prev = NULL;
+
+	while ((node = *link) != NULL)
 	{
 		fz_link_dest dest = htdoc_resolve_link(ctx, doc, node->uri);
 		node->page = dest.loc;
 		node->x = dest.x;
 		node->y = dest.y;
-		htdoc_update_outline(ctx, doc, node->down);
-		node = node->next;
+		htdoc_update_outline(ctx, doc, &node->down, dedupe);
+
+		/* Some Word documents repeat the same heading on the same page
+		 * (for example, a chapter title repeated at a page break). Drop
+		 * adjacent outline entries that resolve to the same title/page. */
+		if (dedupe && prev && prev->title && node->title &&
+			prev->page.chapter == node->page.chapter &&
+			prev->page.page == node->page.page &&
+			!strcmp(prev->title, node->title))
+		{
+			*link = node->next;
+			node->next = NULL;
+			fz_drop_outline(ctx, node);
+			continue;
+		}
+
+		prev = node;
+		link = &node->next;
 	}
 }
 
@@ -212,7 +230,7 @@ htdoc_layout(fz_context *ctx, fz_document *doc_)
 
 	fz_layout_html(ctx, doc->html, doc->super.layout_w, doc->super.layout_h, doc->super.layout_em);
 
-	htdoc_update_outline(ctx, doc_, doc->outline);
+	htdoc_update_outline(ctx, doc_, &doc->outline, doc->mobi_outline == NULL);
 }
 
 fz_document *
