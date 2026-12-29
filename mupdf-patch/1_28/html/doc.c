@@ -99,6 +99,11 @@ antiword_unlock(void)
 /* Hard limit on the intermediate DocBook payload. */
 #define MAX_DOC_DOCBOOK_BYTES (64 * 1024 * 1024)
 
+/* Nominal text width used to turn antiword's point sized pictures into a
+ * percentage of the layout width. It matches the A4 page (595pt) antiword is
+ * given below minus its fixed 72pt/48pt side margins. */
+#define DOC_CONTENT_WIDTH_PT 475.0f
+
 /* ------------------------------------------------------------------ */
 /* In-memory document backing store for antiword's file primitives.    */
 /* ------------------------------------------------------------------ */
@@ -510,8 +515,14 @@ put_text(doc_html *d, const char *s, const char *e)
 					if (g_images[id].width > 0)
 					{
 						char num[32];
+						int pct = (int)(g_images[id].width * 100.0f /
+							DOC_CONTENT_WIDTH_PT + 0.5f);
+						if (pct < 1)
+							pct = 1;
+						if (pct > 100)
+							pct = 100;
 						fz_snprintf(num, sizeof num,
-							" style=\"width:%dpt\"", g_images[id].width);
+							" width=\"%d%%\"", pct);
 						put_str(d, num);
 					}
 					put_str(d, "/>");
@@ -1129,8 +1140,10 @@ doc_antiword_to_html(fz_context *ctx, fz_buffer *buf)
 		opts.bRemoveRemovedText = TRUE;
 		opts.bUseLandscape = FALSE;
 		opts.eEncoding = encoding_utf_8;
-		opts.iPageHeight = INT_MAX;
-		opts.iPageWidth = INT_MAX;
+		/* Give antiword a real page size so it scales oversized pictures
+		 * down to the text area instead of leaving them at full size. */
+		opts.iPageHeight = 842;
+		opts.iPageWidth = 595;
 		opts.eImageLevel = level_default;
 		vSetOptions(&opts);
 
@@ -1183,7 +1196,8 @@ doc_antiword_to_html(fz_context *ctx, fz_buffer *buf)
 			"@page{margin:1.5em 2em}"
 			"body{margin:0.5em 1em}"
 			"p{margin:0.6em 0}"
-			"h1,h2,h3,h4,h5,h6{margin:0.8em 0 0.4em}"
+			"h1,h2,h3,h4,h5,h6{display:block;font-weight:bold;margin:0.8em 0 0.4em}"
+			"img{max-width:100%;height:auto;}"
 			"table{margin:0.5em 0;border-collapse:collapse}"
 			"td,th{border:1px solid #999999;padding:0.15em 0.3em;vertical-align:top}"
 			"</style></head><body>\n");

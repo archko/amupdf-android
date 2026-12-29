@@ -565,7 +565,7 @@ void fz_restartable_layout_html(fz_context *ctx, fz_html_tree *tree, float start
 
 fz_html_flow *fz_html_split_flow(fz_context *ctx, fz_pool *pool, fz_html_flow *flow, size_t offset);
 
-fz_archive *fz_extract_html_from_mobi(fz_context *ctx, fz_buffer *mobi);
+fz_archive *fz_extract_html_from_mobi(fz_context *ctx, fz_buffer *mobi, fz_outline **outline);
 
 fz_structure fz_html_tag_to_structure(const char *tag);
 
