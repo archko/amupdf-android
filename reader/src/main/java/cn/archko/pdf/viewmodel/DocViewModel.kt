@@ -8,6 +8,7 @@ import cn.archko.pdf.core.common.Graph
 import cn.archko.pdf.core.common.IntentFile
 import cn.archko.pdf.core.common.Logcat
 import cn.archko.pdf.core.entity.BookProgress
+import cn.archko.pdf.core.entity.CropMode
 import cn.archko.pdf.core.utils.FileUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flow
@@ -20,7 +21,7 @@ class DocViewModel : ViewModel() {
 
     //every book should have a progress,event if not store in db.
     var bookProgress: BookProgress? = null
-        private set
+    private set
 
     private fun loadProgressAndBookmark(absolutePath: String, autoCrop: Int) {
         var crop = autoCrop
@@ -32,7 +33,7 @@ class DocViewModel : ViewModel() {
         bookProgress = progress
         if (null == bookProgress) {
             if (IntentFile.isReflowable(absolutePath)) {
-                crop = 1
+                crop = CropMode.NONE
             }
             bookProgress = BookProgress(FileUtils.getRealPath(absolutePath))
             bookProgress!!.autoCrop = crop
@@ -54,7 +55,12 @@ class DocViewModel : ViewModel() {
     }
 
     fun setCurrentPage(pos: Int) {
-        bookProgress?.page = pos
+        val progress = bookProgress ?: return
+        if (progress.page != pos) {
+            progress.page = pos
+            progress.pageOffsetX = 0
+            progress.pageOffsetY = 0
+        }
     }
 
     fun getPageCount(): Int {
@@ -76,7 +82,7 @@ class DocViewModel : ViewModel() {
         if (bookProgress!!.pageCount != pageCount || bookProgress!!.page > pageCount) {
             bookProgress!!.pageCount = pageCount
             bookProgress!!.page =
-                if (bookProgress!!.page >= pageCount) 0 else bookProgress!!.page
+            if (bookProgress!!.page >= pageCount) 0 else bookProgress!!.page
             return currentPage
         }
         if (0 < bookProgress!!.page) {
@@ -114,11 +120,7 @@ class DocViewModel : ViewModel() {
     suspend fun loadBookProgressByPath(path: String): BookProgress? {
         val bookProgress = withContext(Dispatchers.IO) {
             val crop = PdfOptionRepository.getAutocrop()
-
-            var autoCrop = 0
-            if (!crop) {
-                autoCrop = 1
-            }
+            val autoCrop = if (crop) CropMode.AUTO else CropMode.NONE
             loadProgressAndBookmark(path, autoCrop)
             bookProgress
         }
@@ -126,15 +128,51 @@ class DocViewModel : ViewModel() {
     }
 
     fun storeCrop(crop: Boolean) {
-        if (crop) {
-            bookProgress?.autoCrop = 0
-        } else {
-            bookProgress?.autoCrop = 1
+        storeCropMode(if (crop) CropMode.AUTO else CropMode.NONE)
+    }
+
+    fun storeCropMode(mode: Int) {
+        val progress = bookProgress ?: return
+        progress.autoCrop = mode
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                addToDb(progress)
+            }
+        }
+    }
+
+    fun getCropMode(): Int {
+        if (null == bookProgress) {
+            return if (PdfOptionRepository.getAutocrop()) CropMode.AUTO else CropMode.NONE
+        }
+        return when (bookProgress!!.autoCrop) {
+            CropMode.AUTO, CropMode.NONE, CropMode.MANUAL -> bookProgress!!.autoCrop
+            else -> CropMode.NONE
         }
     }
 
     fun storeReflow(reflow: Int) {
         bookProgress?.reflow = reflow
+    }
+
+    fun storeScrollOrientation(orientation: Int) {
+        val progress = bookProgress ?: return
+        progress.scrollOrientation = orientation
+        persistProgress(progress)
+    }
+
+    fun storeScreenOrientation(orientation: Int) {
+        val progress = bookProgress ?: return
+        progress.screenOrientation = orientation
+        persistProgress(progress)
+    }
+
+    private fun persistProgress(progress: BookProgress) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                addToDb(progress)
+            }
+        }
     }
 
     fun storeReflowFontSize(size: Float) {
@@ -157,10 +195,7 @@ class DocViewModel : ViewModel() {
     }
 
     fun checkCrop(): Boolean {
-        if (null == bookProgress) {
-            return PdfOptionRepository.getAutocrop()
-        }
-        return bookProgress!!.autoCrop == 0
+        return CropMode.isEnabled(getCropMode())
     }
 
     fun getReflow(): Int {
@@ -173,7 +208,10 @@ class DocViewModel : ViewModel() {
         currentPage: Int,
         zoom: Float,
         scrollX: Int,
-        scrollY: Int
+        scrollY: Int,
+        pageOffsetX: Int = -1,
+        pageOffsetY: Int = -1,
+        scrollOrientation: Int = -1
     ) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -195,7 +233,18 @@ class DocViewModel : ViewModel() {
                 if (scrollX >= 0) { //for mupdfrecycleractivity,don't modify scrollx
                     bookProgress!!.offsetX = scrollX
                 }
-                bookProgress!!.offsetY = scrollY
+                if (scrollY >= 0) {
+                    bookProgress!!.offsetY = scrollY
+                }
+                if (pageOffsetX >= 0) {
+                    bookProgress!!.pageOffsetX = pageOffsetX
+                }
+                if (pageOffsetY >= 0) {
+                    bookProgress!!.pageOffsetY = pageOffsetY
+                }
+                if (scrollOrientation >= 0) {
+                    bookProgress!!.scrollOrientation = scrollOrientation
+                }
                 bookProgress!!.progress = currentPage * 100 / pc
                 Logcat.i(
                     Logcat.TAG,
@@ -217,6 +266,8 @@ class DocViewModel : ViewModel() {
                     return@withContext
                 } else {
                     bookProgress!!.page = currentPage
+                    bookProgress!!.pageOffsetX = 0
+                    bookProgress!!.pageOffsetY = 0
                 }
                 bookProgress!!.progress = currentPage * 100 / bookProgress!!.pageCount
                 Logcat.i(

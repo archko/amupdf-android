@@ -244,6 +244,11 @@ object PdfOptionRepository {
     val SERIF = 3
     val MONOSPACE = 4
     val CUSTOM = 5
+    val HEADER_SYSTEM = -1
+    val HEADER_SDCARD = -2
+
+    @JvmField
+    val SYSTEM_FONT_DIRS = arrayOf("/system/fonts", "/product/fonts", "/system_ext/fonts")
 }
 
 data class PdfOption(

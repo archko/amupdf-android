@@ -16,13 +16,13 @@ public class EpubContext implements CodecContext {
 
     public CodecDocument openDocument(String fileName) {
         String path = fileName;
-        if (IntentFile.INSTANCE.isAzw(fileName)) {
+        /* if (IntentFile.INSTANCE.isAzw(fileName)) {
             File result = LibMobi.convertMobiToEpub(new File(fileName));
             if (null == result || !result.exists()) {
                 return null;
             }
             path = result.getAbsolutePath();
-        }
+        } */
         Log.d("TAG", "open epub:" + path);
 
         //String css="@font-face {font-family:\"msyh\" ,\"simsun\",\"menlo\"; font-weight:normal; font-style:normal;}";

@@ -17,6 +17,7 @@ import cn.archko.pdf.core.widgets.ViewerDividerItemDecoration
 import cn.archko.pdf.listeners.AViewController
 import cn.archko.pdf.listeners.OutlineListener
 import cn.archko.pdf.viewmodel.DocViewModel
+import cn.archko.pdf.widgets.PdfRecyclerView
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -33,10 +34,12 @@ abstract class ABaseViewController(
     var pageController: IPageController?,
     var controllerListener: ControllerListener?,
 ) :
-    OutlineListener, AViewController {
+OutlineListener, AViewController {
 
     protected lateinit var mRecyclerView: ARecyclerView
     protected var mGestureDetector: GestureDetector? = null
+    protected var scrollOrientation: Int = LinearLayoutManager.VERTICAL
+    private var dividerDecoration: ViewerDividerItemDecoration? = null
 
     init {
         initView()
@@ -53,16 +56,24 @@ abstract class ABaseViewController(
         }
     }
 
+    protected open fun createRecyclerView(): ARecyclerView {
+        return ARecyclerView(context)
+    }
+
     private fun initView() {
+        scrollOrientation =
+        docViewModel.bookProgress?.scrollOrientation ?: LinearLayoutManager.VERTICAL
         mGestureDetector = GestureDetector(context, MySimpleOnGestureListener())
-        mRecyclerView = ARecyclerView(context)//contentView.findViewById(R.id.recycler_view)
+        mRecyclerView = createRecyclerView()
         with(mRecyclerView) {
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             isNestedScrollingEnabled = false
-            layoutManager = ExtraSpaceLinearLayoutManager(context, LinearLayoutManager.VERTICAL)
+            layoutManager = ExtraSpaceLinearLayoutManager(context, scrollOrientation)
             setItemViewCacheSize(0)
 
-            addItemDecoration(ViewerDividerItemDecoration(LinearLayoutManager.VERTICAL))
+            dividerDecoration = ViewerDividerItemDecoration(scrollOrientation).also {
+                addItemDecoration(it)
+            }
             addOnScrollListener(object : ARecyclerView.OnScrollListener() {
                 override fun onScrollStateChanged(recyclerView: ARecyclerView, newState: Int) {
                     if (newState == ARecyclerView.SCROLL_STATE_IDLE) {
@@ -77,7 +88,15 @@ abstract class ABaseViewController(
 
         initStyleControls()
 
-        addGesture()
+        if (mRecyclerView is PdfRecyclerView) {
+            (mRecyclerView as PdfRecyclerView).apply {
+                setZoomEnabled(true)
+                setMaxZoom(4f)
+                gestureDetector = mGestureDetector
+            }
+        } else {
+            addGesture()
+        }
     }
 
     protected open fun showPasswordDialog() {
@@ -122,7 +141,7 @@ abstract class ABaseViewController(
             return 0
         }
         var position =
-            (mRecyclerView.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition()
+        (mRecyclerView.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition()
         if (position < 0) {
             position = 0
         }
@@ -134,7 +153,7 @@ abstract class ABaseViewController(
             return 0
         }
         var position =
-            (mRecyclerView.layoutManager as LinearLayoutManager).findLastCompletelyVisibleItemPosition()
+        (mRecyclerView.layoutManager as LinearLayoutManager).findLastCompletelyVisibleItemPosition()
         if (position < 0) {
             position = 0
         }
@@ -142,7 +161,45 @@ abstract class ABaseViewController(
     }
 
     override fun setOrientation(ori: Int) {
-        (mRecyclerView.layoutManager as LinearLayoutManager).orientation = ori
+        if (scrollOrientation == ori) {
+            return
+        }
+        val currentPos = getCurrentPos()
+        scrollOrientation = ori
+        val layoutManager = mRecyclerView.layoutManager as? LinearLayoutManager ?: return
+        layoutManager.orientation = ori
+        dividerDecoration?.setOrientation(ori)
+        mRecyclerView.adapter?.notifyDataSetChanged()
+        layoutManager.scrollToPosition(currentPos)
+    }
+
+    /**
+     * 当前页相对 RecyclerView 顶部的页内偏移(垂直为 Y,水平为 X).
+     */
+    protected fun getCurrentPageOffset(): Int {
+        val layoutManager = mRecyclerView.layoutManager as? LinearLayoutManager ?: return 0
+        val position = layoutManager.findFirstVisibleItemPosition()
+        if (position < 0) {
+            return 0
+        }
+        val child = layoutManager.findViewByPosition(position) ?: return 0
+        return if (layoutManager.orientation == LinearLayoutManager.HORIZONTAL) {
+            (mRecyclerView.paddingLeft - child.left).coerceAtLeast(0)
+        } else {
+            (mRecyclerView.paddingTop - child.top).coerceAtLeast(0)
+        }
+    }
+
+    /**
+     * 获取按当前方向保存的页内偏移,用于打开文档时恢复位置.
+     */
+    protected fun getSavedPageOffset(): Int {
+        val progress = docViewModel.bookProgress ?: return 0
+        return if (scrollOrientation == LinearLayoutManager.HORIZONTAL) {
+            progress.pageOffsetX
+        } else {
+            progress.pageOffsetY
+        }
     }
 
     override fun setSelection(selection: Boolean) {}
@@ -226,6 +283,7 @@ abstract class ABaseViewController(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         mRecyclerView.stopScroll()
+        (mRecyclerView as? PdfRecyclerView)?.resetZoom()
         mRecyclerView.adapter?.notifyDataSetChanged()
     }
 

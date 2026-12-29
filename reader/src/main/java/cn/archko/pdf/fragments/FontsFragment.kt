@@ -86,6 +86,7 @@ open class FontsFragment : DialogFragment() {
         }
 
         val view = inflater.inflate(R.layout.fragment_font, container, false)
+        toolbar = view.findViewById(R.id.toolbar)
         recyclerView = view.findViewById(R.id.recyclerView)
         val itemDecoration = ColorItemDecoration(requireContext())
         recyclerView!!.addItemDecoration(itemDecoration)
@@ -137,15 +138,39 @@ open class FontsFragment : DialogFragment() {
 
         adapter = object : BaseRecyclerAdapter<FontBean>(activity) {
 
+            override fun getItemViewType(position: Int): Int {
+                val item = getData()[position]
+                return if (item.fontType < 0) VIEW_TYPE_HEADER else VIEW_TYPE_FONT
+            }
+
             override fun onCreateViewHolder(
                 parent: ViewGroup,
                 viewType: Int
             ): BaseViewHolder<FontBean> {
-                val root = inflater.inflate(R.layout.item_outline, parent, false)
+                if (viewType == VIEW_TYPE_HEADER) {
+                    val root = LayoutInflater.from(parent.context)
+                        .inflate(R.layout.item_font_header, parent, false)
+                    return HeaderHolder(root)
+                }
+                val root = LayoutInflater.from(parent.context)
+                    .inflate(R.layout.item_outline, parent, false)
                 return FontHolder(root)
             }
         }
         recyclerView?.adapter = adapter
+    }
+
+    inner class HeaderHolder(root: View) :
+        BaseViewHolder<FontBean>(root) {
+        private val title = root as TextView
+
+        override fun onBind(data: FontBean?, position: Int) {
+            title.text = when (data?.fontType) {
+                PdfOptionRepository.HEADER_SYSTEM -> getString(R.string.font_header_system)
+                PdfOptionRepository.HEADER_SDCARD -> getString(R.string.font_header_sdcard)
+                else -> ""
+            }
+        }
     }
 
     inner class FontHolder(root: View) :
@@ -158,17 +183,21 @@ open class FontsFragment : DialogFragment() {
         }
 
         override fun onBind(data: FontBean?, position: Int) {
+            data ?: return
             title?.text = String.format(
                 getString(R.string.dialog_item_title_font),
-                data?.fontName
+                data.fontName
             )
-            if (data?.fontType == PdfOptionRepository.CUSTOM) {
+            title?.setTypeface(Typeface.DEFAULT)
+            if (data.fontType == PdfOptionRepository.CUSTOM) {
                 if (null != data.file) {
-                    val typeface = FontHelper.createFontByPath(data.file?.absolutePath!!)
-                    title?.setTypeface(typeface)
+                    val typeface = runCatching {
+                        FontHelper.createFontByPath(data.file!!.absolutePath)
+                    }.getOrNull()
+                    title?.setTypeface(typeface ?: Typeface.DEFAULT)
                 }
             } else {
-                when (data?.fontType) {
+                when (data.fontType) {
                     PdfOptionRepository.DEFAULT -> title?.setTypeface(Typeface.DEFAULT)
                     PdfOptionRepository.SANS_SERIF -> title?.setTypeface(Typeface.SANS_SERIF)
                     PdfOptionRepository.SERIF -> title?.setTypeface(Typeface.SERIF)
@@ -176,13 +205,13 @@ open class FontsFragment : DialogFragment() {
                 }
             }
 
-            if (fontsViewModel.selectedFontName!! == data?.fontName) {
+            if (fontsViewModel.selectedFontName == data.fontName) {
                 itemView.setBackgroundResource(R.color.button_pressed)
             } else {
                 itemView.setBackgroundResource(R.color.transparent)
             }
             itemView.setOnClickListener {
-                mStyleHelper?.fontHelper?.saveFont(data!!)
+                mStyleHelper?.fontHelper?.saveFont(data)
                 this@FontsFragment.dismiss()
                 mDataListener?.onSuccess(data)
             }
@@ -194,6 +223,8 @@ open class FontsFragment : DialogFragment() {
         const val TAG = "FontsFragment"
         const val type_reflow = "type_reflow"
         const val type_select = "type_select"
+        const val VIEW_TYPE_FONT = 0
+        const val VIEW_TYPE_HEADER = 1
 
         fun showFontsDialog(
             activity: FragmentActivity?,

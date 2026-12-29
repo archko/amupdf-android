@@ -71,6 +71,9 @@ typedef struct
 	/* Width of the text area in points, used to size images relative to
 	 * the page so that they scale with the surrounding layout. */
 	float content_width;
+	/* Left edge of the text area in points, needed to convert a DOCX
+	 * page-relative anchor offset into a content-relative one. */
+	float content_left;
 
 	char *title;
 } doc_info;
@@ -208,6 +211,77 @@ paragraph_align_css(const char *val)
 		!strcmp(val, "distribute") || !strcmp(val, "dist") || !strcmp(val, "just"))
 		return "text-align:justify;";
 	return NULL;
+}
+
+/* Map a Word named paragraph style to a heading level (1..6), or 0. */
+static int
+docx_style_heading_level(const char *val)
+{
+	if (val == NULL)
+		return 0;
+
+	if (!strcmp(val, "Heading1") || !strcmp(val, "heading 1") || !strcmp(val, "Heading 1"))
+		return 1;
+	if (!strcmp(val, "Heading2") || !strcmp(val, "heading 2") || !strcmp(val, "Heading 2"))
+		return 2;
+	if (!strcmp(val, "Heading3") || !strcmp(val, "heading 3") || !strcmp(val, "Heading 3"))
+		return 3;
+	if (!strcmp(val, "Heading4") || !strcmp(val, "heading 4") || !strcmp(val, "Heading 4"))
+		return 4;
+	if (!strcmp(val, "Heading5") || !strcmp(val, "heading 5") || !strcmp(val, "Heading 5"))
+		return 5;
+	if (!strcmp(val, "Heading6") || !strcmp(val, "heading 6") || !strcmp(val, "Heading 6"))
+		return 6;
+
+	/* Some generators use the bare level number as the style name. */
+	if (val[0] >= '1' && val[0] <= '6' && val[1] == '\0')
+		return val[0] - '0';
+
+	return 0;
+}
+
+/* Determine the heading level of a DOCX w:p. w:outlineLvl is the reliable
+ * source; a named Heading1..6 style is the fallback. Returns 0 for body
+ * text, otherwise 1..6. */
+static int
+get_docx_heading_level(fz_xml *p)
+{
+	fz_xml *pPr;
+	fz_xml *node;
+	const char *val;
+	int level;
+
+	if (p == NULL)
+		return 0;
+
+	pPr = fz_xml_find_down(p, "pPr");
+	if (pPr == NULL)
+		return 0;
+
+	node = fz_xml_find_down(pPr, "outlineLvl");
+	if (node)
+	{
+		val = fz_xml_att(node, "w:val");
+		if (val == NULL)
+			val = fz_xml_att(node, "val");
+		if (val)
+		{
+			level = fz_atoi(val) + 1;
+			if (level >= 1 && level <= 6)
+				return level;
+		}
+	}
+
+	node = fz_xml_find_down(pPr, "pStyle");
+	if (node)
+	{
+		val = fz_xml_att(node, "w:val");
+		if (val == NULL)
+			val = fz_xml_att(node, "val");
+		return docx_style_heading_level(val);
+	}
+
+	return 0;
 }
 
 /* Emit a style= attribute for a 'p' node, based on the paragraph
@@ -478,37 +552,6 @@ process_doc_stream(fz_context *ctx, fz_xml *xml, fz_xml *rels, const char *file,
 		{
 			/* Fallback repeats whatever the Choice branch already provided. */
 		}
-		else if (fz_xml_is_tag(pos, "pStyle"))
-		{
-			/* Should prob fix fz_xml_*() to strip namespace prefix
-			from attributes, to match what it does for tag names.
-			*/
-			paragraph_style = fz_xml_att(pos, "w:val");
-			if (paragraph_style)
-			{
-				if (!strcmp(paragraph_style, "BodyText"))
-					paragraph_style = NULL;
-				else if (!strcmp(paragraph_style, "Heading1"))
-					paragraph_style = "h1";
-				else if (!strcmp(paragraph_style, "Heading2"))
-					paragraph_style = "h2";
-				else if (!strcmp(paragraph_style, "Heading3"))
-					paragraph_style = "h3";
-				else if (!strcmp(paragraph_style, "Heading4"))
-					paragraph_style = "h4";
-				else if (!strcmp(paragraph_style, "Heading5"))
-					paragraph_style = "h5";
-				else if (!strcmp(paragraph_style, "Heading6"))
-					paragraph_style = "h6";
-				else if (!strcmp(paragraph_style, "SourceCode"))
-					paragraph_style = "pre";
-				else
-					paragraph_style = NULL;
-
-				if (paragraph_style)
-					fz_write_printf(ctx, info->out, "<%s>", paragraph_style);
-			}
-		}
 		else if (fz_xml_is_tag(pos, "rStyle"))
 		{
 			inline_style = fz_xml_att(pos, "w:val");
@@ -535,9 +578,58 @@ process_doc_stream(fz_context *ctx, fz_xml *xml, fz_xml *rels, const char *file,
 			}
 			else if (fz_xml_is_tag(pos, "p"))
 			{
-				fz_write_string(ctx, info->out, "<p");
+				int heading_level = get_docx_heading_level(pos);
+				fz_xml *pPr = fz_xml_find_down(pos, "pPr");
+				fz_xml *pStyle = pPr ? fz_xml_find_down(pPr, "pStyle") : NULL;
+				const char *style_val = NULL;
+
+				paragraph_style = NULL;
+
+				if (pStyle)
+				{
+					style_val = fz_xml_att(pStyle, "w:val");
+					if (style_val == NULL)
+						style_val = fz_xml_att(pStyle, "val");
+				}
+
+				if (heading_level >= 1 && heading_level <= 6)
+				{
+					static const char *heading_tags[] =
+					{
+						"h1", "h2", "h3", "h4", "h5", "h6"
+					};
+
+					paragraph_style = heading_tags[heading_level - 1];
+					fz_write_printf(ctx, info->out, "<%s", paragraph_style);
+				}
+				else if (style_val && !strcmp(style_val, "SourceCode"))
+				{
+					paragraph_style = "pre";
+					fz_write_string(ctx, info->out, "<pre");
+				}
+				else
+				{
+					fz_write_string(ctx, info->out, "<p");
+				}
+
 				emit_paragraph_style(ctx, pos, info);
 				fz_write_string(ctx, info->out, ">");
+
+				/* An empty paragraph has no child to descend into, so it
+				 * would otherwise never be closed by the pop-up handling
+				 * below. Close it here to keep the markup balanced. */
+				if (fz_xml_down(pos) == NULL)
+				{
+					if (paragraph_style)
+					{
+						fz_write_printf(ctx, info->out, "</%s>\n", paragraph_style);
+						paragraph_style = NULL;
+					}
+					else
+					{
+						fz_write_string(ctx, info->out, "</p>\n");
+					}
+				}
 			}
 			else if (fz_xml_is_tag(pos, "tbl"))
 			{
@@ -607,10 +699,13 @@ process_doc_stream(fz_context *ctx, fz_xml *xml, fz_xml *rels, const char *file,
 			{
 				if (paragraph_style)
 				{
-					fz_write_printf(ctx, info->out, "</%s>", paragraph_style);
+					fz_write_printf(ctx, info->out, "</%s>\n", paragraph_style);
 					paragraph_style = NULL;
 				}
-				fz_write_string(ctx, info->out, "</p>\n");
+				else
+				{
+					fz_write_string(ctx, info->out, "</p>\n");
+				}
 			}
 			else if (fz_xml_is_tag(pos, "r"))
 			{
@@ -1175,6 +1270,49 @@ group_width_scale(fz_xml *node)
 	return scale;
 }
 
+/* Return the horizontal offset of a floating (wp:anchor) image in points,
+ * relative to the left edge of the text area. Inline images return 0. */
+static float
+docx_anchor_x(fz_xml *drawing, float content_left)
+{
+	fz_xml *anchor;
+	fz_xml *posH;
+	fz_xml *posOffset;
+	const char *rel;
+	const char *val;
+	float x;
+
+	if (drawing == NULL)
+		return 0;
+
+	anchor = fz_xml_find_dfs(drawing, "anchor", NULL, NULL);
+	if (anchor == NULL)
+		return 0;
+
+	posH = fz_xml_find_down(anchor, "positionH");
+	if (posH == NULL)
+		return 0;
+
+	posOffset = fz_xml_find_down(posH, "posOffset");
+	if (posOffset == NULL)
+		return 0;
+
+	val = fz_xml_text(fz_xml_down(posOffset));
+	if (val == NULL)
+		return 0;
+
+	x = fz_atoi(val) / 12700.0f;
+	rel = fz_xml_att(posH, "relativeFrom");
+	if (rel == NULL)
+		rel = fz_xml_att(posH, "wp:relativeFrom");
+	if (rel && !strcmp(rel, "page"))
+		x -= content_left;
+	if (x < 0)
+		x = 0;
+
+	return x;
+}
+
 static void
 show_image(fz_context *ctx, fz_xml *drawing, fz_xml *image, fz_xml *rels, const char *file, doc_info *info)
 {
@@ -1183,6 +1321,10 @@ show_image(fz_context *ctx, fz_xml *drawing, fz_xml *image, fz_xml *rels, const 
 	char *path = NULL;
 	float w = 0;
 	int block = 1;
+	int anchor = 0;
+	int img_pct = 0;
+	float x_pct = 0;
+	const char *div_align = NULL;
 
 	if (image == NULL || rels == NULL || file == NULL)
 		return;
@@ -1258,36 +1400,92 @@ show_image(fz_context *ctx, fz_xml *drawing, fz_xml *image, fz_xml *rels, const 
 		if (w <= 0 && info->content_width > 0 && fz_xml_is_tag(drawing, "pic"))
 			w = info->content_width;
 
-		/* Wrap standalone/floating images in a block container so they are
-		 * centred and do not run into the text margins. Inline DOCX images
-		 * (wp:inline) stay inline so small icons keep flowing with text. */
+		/* Size relative to the text area so the picture keeps its
+		 * proportions whatever width the reader lays out at. */
+		if (w > 0 && info->content_width > 0)
+		{
+			img_pct = (int)(w * 100.0f / info->content_width + 0.5f);
+			if (img_pct < 1)
+				img_pct = 1;
+			if (img_pct > 100)
+				img_pct = 100;
+		}
+
+		/* A wp:anchor is a floating image. Word records its horizontal
+		 * position, so carry that over as a percentage of the text width
+		 * and keep the image in the normal flow (no absolute placement,
+		 * which would drift as the text reflows). A wp:inline image stays
+		 * inline so small icons keep flowing with text. Other producers
+		 * (VML, PowerPoint) are still treated as centred blocks. */
+		anchor = fz_xml_find_dfs(drawing, "anchor", NULL, NULL) != NULL;
 		block = fz_xml_find_dfs(drawing, "inline", NULL, NULL) == NULL;
 
-		if (block)
-			fz_write_string(ctx, info->out, "<div style=\"text-align:center;margin:0.4em 0;\">");
+		if (anchor)
+		{
+			fz_xml *anchor_node = fz_xml_find_dfs(drawing, "anchor", NULL, NULL);
+			fz_xml *posH = anchor_node ? fz_xml_find_down(anchor_node, "positionH") : NULL;
+			fz_xml *align = posH ? fz_xml_find_down(posH, "align") : NULL;
+			const char *align_val = align ? fz_xml_text(fz_xml_down(align)) : NULL;
+			float x = docx_anchor_x(drawing, info->content_left);
+
+			if (align_val && (!strcmp(align_val, "center") || !strcmp(align_val, "centre")))
+				div_align = "text-align:center;";
+			else if (align_val && (!strcmp(align_val, "right") || !strcmp(align_val, "end")))
+				div_align = "text-align:right;";
+
+			if (info->content_width > 0 && div_align == NULL && x > 0)
+			{
+				x_pct = x * 100.0f / info->content_width;
+				if (img_pct > 0 && x_pct > 100 - img_pct)
+					x_pct = 100 - img_pct;
+				if (img_pct == 0 && x_pct > 90)
+					x_pct = 90;
+				if (x_pct < 0)
+					x_pct = 0;
+			}
+
+			if (x_pct > 0)
+			{
+				/* Size the container to the picture and push it right;
+				 * the picture itself then fills that container. This keeps
+				 * both the offset and the width relative to the text area. */
+				float div_w = img_pct > 0 ? (float)img_pct : 100.0f - x_pct;
+
+				fz_write_printf(ctx, info->out,
+					"<div style=\"margin-top:0.4em;margin-bottom:0.4em;"
+					"margin-left:%.1f%%;width:%.1f%%;\">",
+					x_pct, div_w);
+			}
+			else
+			{
+				fz_write_string(ctx, info->out,
+					"<div style=\"margin-top:0.4em;margin-bottom:0.4em;");
+				if (div_align)
+					fz_write_string(ctx, info->out, div_align);
+				fz_write_string(ctx, info->out, "\">");
+			}
+		}
+		else if (block)
+		{
+			fz_write_string(ctx, info->out,
+				"<div style=\"text-align:center;margin:0.4em 0;\">");
+		}
 
 		fz_write_string(ctx, info->out, "<img src=\"");
 		doc_escape(ctx, info->out, path);
 		fz_write_string(ctx, info->out, "\"");
 		if (w > 0)
 		{
-			if (info->content_width > 0)
-			{
-				/* Express the width relative to the page so that it keeps
-				 * its proportions whatever layout size the app uses. */
-				int pct = (int)(w * 100.0f / info->content_width + 0.5f);
-				if (pct < 1)
-					pct = 1;
-				if (pct > 100)
-					pct = 100;
-				fz_write_printf(ctx, info->out, " width=\"%d%%\"", pct);
-			}
+			if (anchor && x_pct > 0)
+				fz_write_string(ctx, info->out, " width=\"100%\"");
+			else if (img_pct > 0)
+				fz_write_printf(ctx, info->out, " width=\"%d%%\"", img_pct);
 			else
 				fz_write_printf(ctx, info->out, " width=\"%d\"", (int)(w + 0.5f));
 		}
 		fz_write_string(ctx, info->out, "/>");
 
-		if (block)
+		if (anchor || block)
 			fz_write_string(ctx, info->out, "</div>\n");
 	}
 	fz_always(ctx)
@@ -1530,7 +1728,10 @@ compute_doc_content_width(fz_context *ctx, fz_xml *xml, doc_info *info)
 	}
 
 	if (w - l - r > 0)
+	{
 		info->content_width = (w - l - r) / 20.0f; /* twips to points */
+		info->content_left = l / 20.0f;
+	}
 }
 
 static void
@@ -1675,10 +1876,10 @@ static const char office_css[] =
 	"td,th{border:1px solid #999999;padding:0.2em 0.3em;vertical-align:top;overflow-wrap:break-word;}"
 	"td p,th p{margin:0;}"
 	"img{max-width:100%;height:auto;}"
-	"h1{font-size:1.6em;margin:0.8em 0 0.4em;}"
-	"h2{font-size:1.4em;margin:0.7em 0 0.3em;}"
-	"h3{font-size:1.2em;margin:0.6em 0 0.3em;}"
-	"h4,h5,h6{font-size:1.05em;margin:0.5em 0 0.2em;}"
+	"h1{display:block;font-weight:bold;font-size:1.6em;margin:0.8em 0 0.4em;}"
+	"h2{display:block;font-weight:bold;font-size:1.4em;margin:0.7em 0 0.3em;}"
+	"h3{display:block;font-weight:bold;font-size:1.2em;margin:0.6em 0 0.3em;}"
+	"h4,h5,h6{display:block;font-weight:bold;font-size:1.05em;margin:0.5em 0 0.2em;}"
 	"</style>\n";
 
 static fz_buffer *

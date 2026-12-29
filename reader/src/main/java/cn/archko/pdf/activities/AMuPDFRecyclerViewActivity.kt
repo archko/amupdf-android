@@ -4,8 +4,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -48,16 +50,16 @@ import cn.archko.pdf.core.common.GlobalEvent
 import cn.archko.pdf.core.common.IntentFile
 import cn.archko.pdf.core.common.Logcat
 import cn.archko.pdf.core.common.PdfOptionRepository
-import cn.archko.pdf.core.common.SensorHelper
 import cn.archko.pdf.core.common.StatusBarHelper
 import cn.archko.pdf.core.entity.BookProgress
+import cn.archko.pdf.core.entity.CropMode
 import cn.archko.pdf.core.entity.PathConfig
 import cn.archko.pdf.core.entity.ReflowBean
 import cn.archko.pdf.core.listeners.DataListener
 import cn.archko.pdf.core.utils.Utils
 import cn.archko.pdf.dialogs.AIPageDialog
 import cn.archko.pdf.dialogs.DrawConfigDialog
-import cn.archko.pdf.dialogs.SelectionDialog
+import cn.archko.pdf.dialogs.ManualCropDialog
 import cn.archko.pdf.fragments.BookmarkEditDialog
 import cn.archko.pdf.fragments.OutlineTabFragment
 import cn.archko.pdf.fragments.SleepTimerDialog
@@ -74,7 +76,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import org.vudroid.core.DecodeService
 import org.vudroid.core.codec.OutlineLink
 import vn.chungha.flowbus.busEvent
 
@@ -85,8 +89,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     private var mPath: String? = null
 
     private var controllerListener: ControllerListener? = null
-
-    private var sensorHelper: SensorHelper? = null
 
     private var isDocLoaded: Boolean = false
     private var isResumed: Boolean = false
@@ -197,8 +199,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             ).show()
             return
         }
-        sensorHelper = SensorHelper(this)
-
         clean()
 
         loadBook()
@@ -252,10 +252,13 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
 
     private fun loadBook() {
         annotationManager = AnnotationManager(mPath)
+        // 阅读进度保存了方向与页内偏移,必须在创建控制器和视图前加载完成.
+        runBlocking {
+            docViewModel.loadBookProgressByPath(mPath!!)
+        }
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 mPath!!.run {
-                    docViewModel.loadBookProgressByPath(this)
                     bookmarkViewModel.loadBookmarks(this)
                     aiViewModel.loadAllConversations(this)
                 }
@@ -267,6 +270,8 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         StatusBarHelper.hideSystemUI(this)
         StatusBarHelper.setStatusBarImmerse(window)
         setFullScreen()
+
+        applyInitialScreenOrientation()
 
         setContentView(R.layout.reader)
 
@@ -284,8 +289,30 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         documentLayout = findViewById(R.id.document_layout)
     }
 
+    private fun applyInitialScreenOrientation() {
+        val savedOrientation = docViewModel.bookProgress?.screenOrientation ?: -1
+        requestedOrientation = when (savedOrientation) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT ->
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE ->
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> {
+                val portrait =
+                resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                if (portrait) {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+            }
+        }
+    }
+
     private fun updateControls() {
         pageController?.apply {
+            setOrientation(docViewModel.bookProgress?.scrollOrientation ?: 1)
             updateTitle(mPath)
             update(docViewModel.getPageCount(), getCurrentPos())
             /*showReflow(docViewModel.getReflow())
@@ -358,7 +385,9 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                 if (!isDocLoaded) {
                     return false
                 }
-                if (viewMode == ViewMode.REFLOW || viewMode == ViewMode.REFLOW_SCAN) {
+                if (viewMode == ViewMode.REFLOW || viewMode == ViewMode.REFLOW_SCAN
+                    || viewMode == ViewMode.TEXT
+                ) {
                     var showFlag = false
                     if (pageController?.visibility() == View.VISIBLE) {
                         pageController?.hide()
@@ -374,7 +403,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                             show()
                         }
                         viewController?.getCurrentPos()
-                            ?.let { pageController?.updatePageProgress(it) }
+                        ?.let { pageController?.updatePageProgress(it) }
                         mReflowLayout.visibility = View.VISIBLE
                     }
                 } else {
@@ -384,7 +413,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                     if (pageController?.visibility() == View.VISIBLE) {
                         pageController?.hide()
                         viewController?.getCurrentPos()
-                            ?.let { pageController?.updatePageProgress(it) }
+                        ?.let { pageController?.updatePageProgress(it) }
                     } else {
                         if (viewController?.onSingleTap(ev, margin) != true) {
                             pageController?.apply {
@@ -404,10 +433,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             override fun reloadDoc() {
                 applyViewMode(getCurrentPos())
             }
-
-            override fun selectedText(text: String) {
-                showSelectedTextDialog(text)
-            }
         }
     }
 
@@ -426,7 +451,11 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         } else {
             val reflow = docViewModel.getReflow()
             viewMode = if (reflow == BookProgress.REFLOW_TXT) {
-                ViewMode.REFLOW
+                if (IntentFile.isReflowable(mPath!!)) {
+                    ViewMode.TEXT
+                } else {
+                    ViewMode.REFLOW
+                }
             } else if (reflow == BookProgress.REFLOW_SCAN) {
                 ViewMode.REFLOW_SCAN
             } else if (docViewModel.checkCrop()) {
@@ -438,7 +467,12 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
 
         if (viewMode != ViewMode.REFLOW && viewMode != ViewMode.REFLOW_SCAN) {
             if (forceCropParam > -1) {
-                docViewModel.storeCrop(forceCropParam == 1)
+                val mode = when (forceCropParam) {
+                    1 -> CropMode.AUTO
+                    2 -> CropMode.MANUAL
+                    else -> CropMode.NONE
+                }
+                docViewModel.storeCropMode(mode)
             }
         }
 
@@ -460,6 +494,8 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         viewController = aViewController
         Logcat.d("initViewController:$old, $viewController, controller:$viewController")
 
+        // 新的 DocumentView 默认是单列布局
+        pageController?.setTwoColumn(false)
         addDocumentView()
 
         setReflowButton(docViewModel.getReflow())
@@ -550,12 +586,16 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     }
 
     /**
-     * 原来不是文本重排模式,可能是没有初始化过,不确定,切换为重排模式时需要先确定文档是否支持
-     * 原来是重排模式,直接切换回来即可,切边或不切边
+     * epub/mobi/doc/docx/pptx 等可以从 MuPDF 提取文本的格式进入纯文本控制器,
+     * 其它格式保持原来的图片重排.
      */
     private fun toggleReflow() {
+        if (!IntentFile.isReflowable(mPath!!)) {
+            toggleReflowImage()
+            return
+        }
         val reflow = docViewModel.getReflow()
-        if (reflow == BookProgress.REFLOW_TXT) {
+        if (viewMode == ViewMode.TEXT || reflow == BookProgress.REFLOW_TXT) {
             docViewModel.storeReflow(BookProgress.REFLOW_NO)
             viewMode = if (docViewModel.checkCrop()) {
                 ViewMode.CROP
@@ -566,16 +606,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                 mReflowLayout.visibility = View.GONE
             }
         } else {
-            /*val reflowMode = viewController?.reflow()
-            viewMode = if (reflowMode == BookProgress.REFLOW_TXT) {
-                ViewMode.REFLOW
-            } else {
-                ViewMode.REFLOW_SCAN
-            }
-            if (reflowMode != null) {
-                pdfViewModel.storeReflow(reflowMode)
-            }*/
-            viewMode = ViewMode.REFLOW
+            viewMode = ViewMode.TEXT
             docViewModel.storeReflow(BookProgress.REFLOW_TXT)
         }
 
@@ -623,6 +654,10 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             this@AMuPDFRecyclerViewActivity.toggleCrop()
         }
 
+        override fun onCropModeSelected(mode: Int) {
+            this@AMuPDFRecyclerViewActivity.onCropModeSelected(mode)
+        }
+
         override fun showOutline() {
             this@AMuPDFRecyclerViewActivity.showOutline()
         }
@@ -637,6 +672,10 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
 
         override fun changeOrientation(ori: Int) {
             changeOri(ori)
+        }
+
+        override fun changeScreenOrientation() {
+            this@AMuPDFRecyclerViewActivity.changeScreenOrientation()
         }
 
         override fun toggleTts() {
@@ -717,6 +756,10 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             annotationManager?.redo()
             viewController?.setInvalidate()
             updateUndoRedoButtons()
+        }
+
+        override fun setTwoColumn(twoColumn: Boolean) {
+            (viewController as? ANormalViewController)?.setTwoColumn(twoColumn)
         }
     }
 
@@ -829,8 +872,26 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     }
 
     private fun changeOri(ori: Int) {
-        docViewModel.bookProgress?.scrollOrientation = ori
+        docViewModel.storeScrollOrientation(ori)
         viewController?.setOrientation(ori)
+    }
+
+    private fun changeScreenOrientation() {
+        val currentlyPortrait =
+            resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        val targetOrientation = if (currentlyPortrait) {
+            // 横屏允许传感器在两个横屏方向之间自动旋转
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        requestedOrientation = targetOrientation
+        docViewModel.storeScreenOrientation(targetOrientation)
+        handler.postDelayed({
+            pageController?.updateScreenOrientation()
+            StatusBarHelper.hideSystemUI(this)
+            StatusBarHelper.setStatusBarImmerse(window)
+        }, 150)
     }
 
     private fun showOutline() {
@@ -850,18 +911,55 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
 
     private fun toggleCrop() {
         val prefCrop = !docViewModel.checkCrop()
+        onCropModeSelected(if (prefCrop) CropMode.AUTO else CropMode.NONE)
+    }
+
+    private fun onCropModeSelected(mode: Int) {
         val flag = viewMode == ViewMode.REFLOW || viewMode == ViewMode.REFLOW_SCAN
-        if (!flag) {
-            viewController?.notifyDataSetChanged()
-            if (prefCrop) {
-                viewMode = ViewMode.CROP
-            } else {
-                viewMode = ViewMode.NORMAL
-            }
-            docViewModel.storeCrop(prefCrop)
-            applyViewMode(getCurrentPos())
-            setReflowButton(docViewModel.getReflow())
+                || viewMode == ViewMode.TEXT
+        if (flag) {
+            return
         }
+        val currentMode = docViewModel.getCropMode()
+        if (mode != CropMode.MANUAL && mode == currentMode) {
+            return
+        }
+        val pos = getCurrentPos()
+        val decodeService = (viewController as? ANormalViewController)?.decodeService
+        if (mode == CropMode.MANUAL) {
+            val hasManual = decodeService?.pageSizeBean?.List?.any { it.manualCropBounds != null } == true
+            if (currentMode == CropMode.MANUAL || !hasManual) {
+                showManualCropDialog(pos, decodeService)
+                return
+            }
+        }
+        docViewModel.storeCropMode(mode)
+        viewMode = if (CropMode.isEnabled(mode)) ViewMode.CROP else ViewMode.NORMAL
+        applyViewMode(pos)
+        setReflowButton(docViewModel.getReflow())
+    }
+
+    private fun showManualCropDialog(pos: Int, decodeService: DecodeService?) {
+        val ds = decodeService ?: return
+        val aPage = ds.getAPage(pos) ?: return
+        ManualCropDialog()
+            .withPage(aPage, ds)
+            .withListener { rect: Rect ->
+                ds.applyManualCrop(rect)
+                onManualCropApplied()
+            }
+            .withParityListener { rect: Rect ->
+                ds.applyManualCrop(rect, aPage.index % 2)
+                onManualCropApplied()
+            }
+            .show(supportFragmentManager, "ManualCropDialog")
+    }
+
+    private fun onManualCropApplied() {
+        docViewModel.storeCropMode(CropMode.MANUAL)
+        viewMode = ViewMode.CROP
+        applyViewMode(getCurrentPos())
+        setReflowButton(docViewModel.getReflow())
     }
 
     private fun ai() {
@@ -881,11 +979,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             val dialog = AIPageDialog.newInstance(mPath!!, pageIndex, content, aiViewModel)
             dialog.show(supportFragmentManager, "aiDialog")
         }
-    }
-
-    private fun showSelectedTextDialog(text: String) {
-        val dialog = SelectionDialog.newInstance(text)
-        dialog.show(supportFragmentManager, "selectionDialog")
     }
 
     private fun editBookmark() {
@@ -943,6 +1036,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         viewController?.onConfigurationChanged(newConfig)
+        pageController?.updateScreenOrientation()
     }
 
     private fun updateProgress(index: Int) {
@@ -1004,7 +1098,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     override fun onResume() {
         super.onResume()
         isResumed = true
-        sensorHelper?.onResume()
         viewController?.onResume()
         lifecycleScope.launch {
             var keepOn = false
@@ -1056,7 +1149,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                 pendingPos = first
             }
         }
-        sensorHelper?.onPause()
         viewController?.onPause()
         stopObservingAnnotations()
     }

@@ -1,13 +1,19 @@
 package cn.archko.pdf.controller;
 
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
 import cn.archko.pdf.R;
+import cn.archko.pdf.core.entity.CropMode;
 import cn.archko.pdf.core.entity.DrawType;
 import cn.archko.pdf.core.entity.PathConfig;
 import cn.archko.pdf.core.utils.FileUtils;
@@ -36,6 +42,8 @@ public abstract class DefaultPageController implements IPageController, View.OnC
     protected ImageButton reflowButton;
     protected ImageButton imageButton;
     protected ImageButton oriButton;
+    protected ImageButton screenOrientationButton;
+    protected ImageButton columnButton;
     protected ImageButton ocrButton;
     protected ImageButton aiButton;
     protected ImageButton bookmarkButton;
@@ -52,6 +60,7 @@ public abstract class DefaultPageController implements IPageController, View.OnC
     protected int ori = LinearLayout.VERTICAL;
     protected boolean selection = false;
     protected boolean draw = false;
+    protected boolean twoColumn = false;
     protected int count = 1;
     protected PageControllerListener controllerListener;
     protected DocViewModel docViewModel;
@@ -82,6 +91,8 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         reflowButton = view.findViewById(R.id.reflowButton);
         imageButton = view.findViewById(R.id.imageButton);
         oriButton = view.findViewById(R.id.oriButton);
+        screenOrientationButton = view.findViewById(R.id.screenOrientationButton);
+        columnButton = view.findViewById(R.id.columnButton);
         ocrButton = view.findViewById(R.id.ocrButton);
         aiButton = view.findViewById(R.id.aiButton);
         bookmarkButton = view.findViewById(R.id.bookmarkButton);
@@ -114,6 +125,8 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         reflowButton.setOnClickListener(this);
         imageButton.setOnClickListener(this);
         oriButton.setOnClickListener(this);
+        screenOrientationButton.setOnClickListener(this);
+        columnButton.setOnClickListener(this);
         mBackButton.setOnClickListener(this);
         ocrButton.setOnClickListener(this);
         aiButton.setOnClickListener(this);
@@ -128,6 +141,7 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         drawColorButton.setOnClickListener(this);
         drawUndoButton.setOnClickListener(this);
         drawRedoButton.setOnClickListener(this);
+        updateColumn();
 
         mPageSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onStopTrackingTouch(SeekBar seekBar) {
@@ -188,6 +202,16 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         }
     }
 
+    public void updateScreenOrientation() {
+        if (screenOrientationButton == null) {
+            return;
+        }
+        boolean portrait = topLayout.getResources().getConfiguration().orientation
+            == Configuration.ORIENTATION_PORTRAIT;
+        screenOrientationButton.setImageResource(
+            portrait ? R.drawable.ic_portrait : R.drawable.ic_landscape);
+    }
+
     public void updateSelection() {
         if (selection) {
             selectButton.setColorFilter(Color.argb(0xFF, 0, 255, 0));
@@ -206,17 +230,35 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         }
     }
 
+    public void updateColumn() {
+        if (columnButton == null) {
+            return;
+        }
+        columnButton.setImageResource(twoColumn
+                                      ? R.drawable.ic_column_two
+                                      : R.drawable.ic_column_one);
+        columnButton.setColorFilter(twoColumn
+                                    ? Color.argb(0xFF, 0, 255, 0)
+                                    : Color.argb(0xFF, 255, 255, 255));
+    }
+
+    @Override
+    public void setTwoColumn(boolean twoColumn) {
+        this.twoColumn = twoColumn;
+        updateColumn();
+    }
+
     public void updateUndoRedoButtons(boolean canUndo, boolean canRedo) {
         if (drawUndoButton != null) {
             drawUndoButton.setColorFilter(
-                    canUndo ? Color.argb(0xFF, 255, 255, 255)
-                            : Color.argb(0xFF, 128, 128, 128)
+                canUndo ? Color.argb(0xFF, 255, 255, 255)
+                : Color.argb(0xFF, 128, 128, 128)
             );
         }
         if (drawRedoButton != null) {
             drawRedoButton.setColorFilter(
-                    canRedo ? Color.argb(0xFF, 255, 255, 255)
-                            : Color.argb(0xFF, 128, 128, 128)
+                canRedo ? Color.argb(0xFF, 255, 255, 255)
+                : Color.argb(0xFF, 128, 128, 128)
             );
         }
     }
@@ -225,6 +267,7 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         topLayout.setVisibility(View.VISIBLE);
         bottomLayout.setVisibility(View.VISIBLE);
         updateOrientation();
+        updateScreenOrientation();
     }
 
     public void hide() {
@@ -244,7 +287,7 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         } else if (R.id.imageButton == id) {
             controllerListener.toggleReflowImage();
         } else if (R.id.autoCropButton == id) {
-            controllerListener.toggleCrop();
+            showCropMenu();
         } else if (R.id.ttsButton == id) {
             controllerListener.toggleTts();
         } else if (R.id.oriButton == id) {
@@ -255,6 +298,12 @@ public abstract class DefaultPageController implements IPageController, View.OnC
             }
             updateOrientation();
             controllerListener.changeOrientation(ori);
+        } else if (R.id.screenOrientationButton == id) {
+            controllerListener.changeScreenOrientation();
+        } else if (R.id.columnButton == id) {
+            twoColumn = !twoColumn;
+            updateColumn();
+            controllerListener.setTwoColumn(twoColumn);
         } else if (R.id.ocrButton == id) {
             controllerListener.ocr();
         } else if (R.id.previewButton == id) {
@@ -300,6 +349,40 @@ public abstract class DefaultPageController implements IPageController, View.OnC
         } else if (R.id.drawRedoButton == id) {
             controllerListener.redoDraw();
         }
+    }
+
+    private void showCropMenu() {
+        final View contextView = autoCropButton;
+        View content = LayoutInflater.from(contextView.getContext())
+            .inflate(R.layout.popup_crop_mode, null, false);
+        int popupWidth = (int) (172f * contextView.getResources().getDisplayMetrics().density);
+        final PopupWindow popup = new PopupWindow(content,
+                popupWidth, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        popup.setOutsideTouchable(true);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setElevation(8f * contextView.getResources().getDisplayMetrics().density);
+
+        int current = docViewModel.getCropMode();
+        content.findViewById(R.id.crop_check_none)
+            .setVisibility(current == CropMode.NONE ? View.VISIBLE : View.INVISIBLE);
+        content.findViewById(R.id.crop_check_auto)
+            .setVisibility(current == CropMode.AUTO ? View.VISIBLE : View.INVISIBLE);
+        content.findViewById(R.id.crop_check_manual)
+            .setVisibility(current == CropMode.MANUAL ? View.VISIBLE : View.INVISIBLE);
+
+        content.findViewById(R.id.crop_item_none).setOnClickListener(v -> {
+            popup.dismiss();
+            controllerListener.onCropModeSelected(CropMode.NONE);
+        });
+        content.findViewById(R.id.crop_item_auto).setOnClickListener(v -> {
+            popup.dismiss();
+            controllerListener.onCropModeSelected(CropMode.AUTO);
+        });
+        content.findViewById(R.id.crop_item_manual).setOnClickListener(v -> {
+            popup.dismiss();
+            controllerListener.onCropModeSelected(CropMode.MANUAL);
+        });
+        popup.showAsDropDown(autoCropButton, 0, 0);
     }
 
     @Override

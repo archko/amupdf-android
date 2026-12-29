@@ -121,17 +121,17 @@ public class PdfPage implements CodecPage {
         //matrix.postTranslate(-pageSliceBounds.left*width, -pageSliceBounds.top*height);
         //matrix.postScale(1/pageSliceBounds.width(), 1/pageSliceBounds.height());
 
-        int pageW;
-        int pageH;
-        int patchX;
-        int patchY;
         //如果页面的缩放为1,那么这时的pageW就是view的宽.
-        pageW = (int) (cropBound.width() * scale);
-        pageH = (int) (cropBound.height() * scale);
-
-        patchX = (int) ((int) (pageSliceBounds.left * pageW) + cropBound.left * scale);
-        patchY = (int) ((int) (pageSliceBounds.top * pageH) + cropBound.top * scale);
-        Bitmap bitmap = BitmapPool.getInstance().acquire(width, height);
+        int pageW = (int) (cropBound.width() * scale);
+        int pageH = (int) (cropBound.height() * scale);
+        //tile边界用同一条整数边计算,相邻tile共用边界,避免切块处出现1px错位/缝隙
+        int tileLeft = Math.round(pageSliceBounds.left * pageW);
+        int tileTop = Math.round(pageSliceBounds.top * pageH);
+        int patchX = Math.round(cropBound.left * scale) + tileLeft;
+        int patchY = Math.round(cropBound.top * scale) + tileTop;
+        int tileWidth = Math.max(1, Math.round(pageSliceBounds.right * pageW) - tileLeft);
+        int tileHeight = Math.max(1, Math.round(pageSliceBounds.bottom * pageH) - tileTop);
+        Bitmap bitmap = BitmapPool.getInstance().acquire(tileWidth, tileHeight);
 
         //Log.d("TAG", String.format("page:%s, scale:%s, patchX:%s, patchY:%s, width:%s, height:%s, %s", pageHandle, scale, patchX, patchY, width, height, cropBound));
 
@@ -140,7 +140,7 @@ public class PdfPage implements CodecPage {
         }
 
         com.artifex.mupdf.fitz.Matrix ctm = new com.artifex.mupdf.fitz.Matrix(scale);
-        AndroidDrawDevice dev = new AndroidDrawDevice(bitmap, patchX, patchY, 0, 0, width, height);
+        AndroidDrawDevice dev = new AndroidDrawDevice(bitmap, patchX, patchY, 0, 0, tileWidth, tileHeight);
 
         try {
             synchronized (displayListLock) {
@@ -154,7 +154,7 @@ public class PdfPage implements CodecPage {
                 }
                 //scissor是device空间,只绘制当前块覆盖的区域
                 com.artifex.mupdf.fitz.Rect scissor =
-                        new com.artifex.mupdf.fitz.Rect(patchX, patchY, patchX + width, patchY + height);
+                        new com.artifex.mupdf.fitz.Rect(patchX, patchY, patchX + tileWidth, patchY + tileHeight);
                 if (displayList != null) {
                     displayList.run(dev, ctm, scissor, null);
                 } else if (page != null) {

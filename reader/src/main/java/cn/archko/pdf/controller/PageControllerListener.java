@@ -7,6 +7,8 @@ public interface PageControllerListener {
 
     void changeOrientation(int ori);
 
+    void changeScreenOrientation();
+
     void back();
 
     void showOutline();
@@ -18,6 +20,8 @@ public interface PageControllerListener {
     void toggleReflowImage();
 
     void toggleCrop();
+
+    void onCropModeSelected(int mode);
 
     void toggleTts();
 
@@ -48,4 +52,6 @@ public interface PageControllerListener {
     void undoDraw();
 
     void redoDraw();
+
+    void setTwoColumn(boolean twoColumn);
 }

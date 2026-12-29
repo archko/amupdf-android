@@ -31,7 +31,7 @@
             android:layout_marginRight="4dp"
             android:stepSize="0.05"
             android:text="@string/menu_word_space"
-            app:labelBehavior="withinBounds"
+            app:labelBehavior="visible"
             app:tickVisible="true" />
     </LinearLayout>
 
@@ -57,7 +57,7 @@
             android:layout_marginRight="4dp"
             android:stepSize="0.1"
             android:text="@string/menu_font_size"
-            app:labelBehavior="withinBounds"
+            app:labelBehavior="visible"
             app:tickVisible="true" />
     </LinearLayout>
 

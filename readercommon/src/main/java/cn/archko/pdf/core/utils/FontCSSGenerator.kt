@@ -11,8 +11,11 @@ import java.io.File
  */
 object FontCSSGenerator {
 
+    private const val DEFAULT_PAGE_MARGIN_PX = 10
+    private const val ENABLED_PAGE_MARGIN_PX = 30
+
     fun getDefFontSize(): Float {
-        val fontSize = (8.4f * Utils.getDensityDpi(App.instance!!) / 72)
+        val fontSize = (8.5f * Utils.getDensityDpi(App.instance!!) / 72)
         return fontSize
     }
 
@@ -50,11 +53,14 @@ object FontCSSGenerator {
 
     fun getMarginPx(): Int {
         val margin = MMKV.mmkvWithID("epub").decodeInt("margin_px", 0)
-        return if (margin > 0) 30 else 0
+        return if (margin > DEFAULT_PAGE_MARGIN_PX) ENABLED_PAGE_MARGIN_PX else 0
     }
 
     fun setMarginPx(margin: Int) {
-        MMKV.mmkvWithID("epub").encode("margin_px", if (margin > 0) 30 else 0)
+        MMKV.mmkvWithID("epub").encode(
+            "margin_px",
+            if (margin > DEFAULT_PAGE_MARGIN_PX) ENABLED_PAGE_MARGIN_PX else 0
+        )
     }
 
     fun getReflowStyle(): ReflowStyle {
@@ -62,7 +68,7 @@ object FontCSSGenerator {
             fontPath = getFontFace()?.takeIf { it.isNotEmpty() },
             fontSize = getFontSize(),
             fontWeight = getFontWeight(),
-            marginPx = getMarginPx(),
+            marginPx = if (getMarginPx() > 0) ENABLED_PAGE_MARGIN_PX else DEFAULT_PAGE_MARGIN_PX,
         )
     }
 
@@ -108,7 +114,11 @@ object FontCSSGenerator {
         buffer.apply {
             // MuPDF 的页面边距来自 @page 的 margin（fz_layout_html 用 root->style->margin
             // 计算 page_margin），body padding 不参与页面尺寸计算。
-            val pageMargin = style.marginPx.coerceAtLeast(0)
+            val pageMargin = if (style.marginPx > DEFAULT_PAGE_MARGIN_PX) {
+                ENABLED_PAGE_MARGIN_PX
+            } else {
+                DEFAULT_PAGE_MARGIN_PX
+            }
             appendLine("@page { margin: ${pageMargin}px !important; }")
             appendLine("p { margin: 20px !important; padding: 0 !important; }")
             appendLine("blockquote { margin: 0 !important; padding: 0 !important; }")

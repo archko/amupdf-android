@@ -16,7 +16,7 @@ import cn.archko.pdf.core.entity.*
         ABookmark::class,
         ReadingStats::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 //@TypeConverters(DateTimeTypeConverters::class)

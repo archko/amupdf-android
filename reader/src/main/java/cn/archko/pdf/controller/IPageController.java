@@ -9,7 +9,11 @@ public interface IPageController {
 
     void updatePageProgress(int index);
 
+    void updateScreenOrientation();
+
     void updateTitle(String path);
+
+    void setOrientation(int ori);
 
     void setReflowButton(int reflow);
 
@@ -30,5 +34,7 @@ public interface IPageController {
     void showSearch();
 
     void updateUndoRedoButtons(boolean canUndo, boolean canRedo);
+
+    void setTwoColumn(boolean twoColumn);
 
 }

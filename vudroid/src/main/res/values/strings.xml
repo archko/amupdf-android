@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="selection_copy">Copy</string>
+    <string name="selection_cancel">Cancel</string>
+    <string name="selection_copied">Copied to clipboard</string>
+</resources>

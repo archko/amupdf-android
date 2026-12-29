@@ -37,6 +37,7 @@ public class PageTreeNode {
     private RectF targetRectF;
     private final Rect bitmapSrcRect = new Rect();
     private ColorFilter filter;
+    private int decodePriority;
 
     private Paint bmPaint() {
         final Paint paint = new Paint();
@@ -129,6 +130,7 @@ public class PageTreeNode {
             if (restored) {
                 //命中缓存恢复引用时不会走 setBitmap,这里补一次重绘
                 documentView.postInvalidateNode(getTargetRect());
+                page.onTileReady();
             }
         }
         return cached;
@@ -147,19 +149,18 @@ public class PageTreeNode {
         return null;
     }
 
-    private int getZoomBucket() {
-        float zoom = documentView.zoomModel.getZoom();
-        if (zoom <= 0f) {
-            return 0;
-        }
-        //按半个octave量化,避免捏合时产生大量缓存key
-        return (int) Math.round(Math.log(zoom) / Math.log(2) * 2);
+    void setDecodePriority(int decodePriority) {
+        this.decodePriority = decodePriority;
+    }
+
+    public int getDecodePriority() {
+        return decodePriority;
     }
 
     private String getCacheKey() {
         return "node:" + page.index + "-" + System.identityHashCode(documentView.decodeService)
                 + "-gen:" + documentView.getCacheGeneration()
-                + "-zoom:" + getZoomBucket()
+                + "-crop:" + page.crop
                 + "-level:" + treeNodeDepthLevel
                 + "-" + pageSliceBounds.left + "-" + pageSliceBounds.top
                 + "-" + pageSliceBounds.right + "-" + pageSliceBounds.bottom;
@@ -181,8 +182,8 @@ public class PageTreeNode {
             }
 
             //解码期间缩放档位/切边代次/节点已变化,这张图从未发布过,只能回池
-            if (resultKey != null && !resultKey.equals(getCacheKey())) {
-                setDecodingNow(false);
+            //注意要和本次请求记录的 decodeKey 比较;用当前 getCacheKey() 会漏掉已停止/回收的节点
+            if (decodeKey == null || (resultKey != null && !resultKey.equals(decodeKey))) {
                 BitmapPool.getInstance().release(bitmap);
                 return;
             }
@@ -227,7 +228,7 @@ public class PageTreeNode {
                 page.crop,
                 page.index,
                 decodeCallback,
-                documentView.zoomModel.getZoom(),
+                page.getDecodeZoom(treeNodeDepthLevel),
                 pageSliceBounds);
     }
 
@@ -309,6 +310,16 @@ public class PageTreeNode {
     void recycle() {
         stopDecodingThisNode();
         setBitmap(null);
+    }
+
+    void discard() {
+        stopDecodingThisNode();
+        bitmap = null;
+        bitmapKey = null;
+        if (bitmapWeakReference != null) {
+            bitmapWeakReference.clear();
+            bitmapWeakReference = null;
+        }
     }
 
     @Override

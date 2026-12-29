@@ -51,6 +51,7 @@
     <string name="options">Settings</string>
     <string name="opts_dirs_first">List directories first</string>
     <string name="opts_show_extension">Show file extension</string>
+    <string name="scroll_direction">Scroll Direction</string>
     <string name="opts_orientation">Orientation</string>
     <string name="opts_scan">Auto Scan</string>
     <string name="opts_scan_folder">Auto Scan Folder</string>
@@ -168,6 +169,19 @@
     <string name="menu_font_face">Font Face</string>
     <string name="menu_line_space">Line Space</string>
     <string name="menu_word_space">Word Space</string>
+    <string name="crop_none">No Crop</string>
+    <string name="crop_auto">Auto Crop</string>
+    <string name="crop_manual">Manual Crop</string>
+    <string name="crop_apply_odd_pages">Apply to Odd</string>
+    <string name="crop_apply_even_pages">Apply to Even</string>
+    <string name="crop_apply_all_pages">Apply to All</string>
+    <string name="manual_crop_coords">Left %1$d  Top %2$d  Right %3$d  Bottom %4$d</string>
+    <string name="epub_style_title">Reading Style</string>
+    <string name="epub_style_font">Font</string>
+    <string name="epub_style_font_default">Default</string>
+    <string name="epub_style_font_size">Font Size</string>
+    <string name="epub_style_font_weight">Font Weight</string>
+    <string name="epub_style_margin">Page Margin</string>
     <string name="menu_font_color">Font Color</string>
     <string name="menu_font_bg">Background</string>
     <string name="menu_font_fg">Forground</string>
@@ -175,6 +189,8 @@
     <string name="dialog_title_font">Select Font</string>
     <string name="dialog_sub_title_font">Put fonts into /sdcard/fonts</string>
     <string name="dialog_item_title_font">%s:testing font</string>
+    <string name="font_header_system">System Font</string>
+    <string name="font_header_sdcard">SD Card Font</string>
 
     <string name="title_home">Home:</string>
     <string name="title_path">Path:</string>

@@ -34,11 +34,14 @@ object BookProgressParser {
             tmp.put("rotation", progress.rotation)
             tmp.put("offsetX", progress.offsetX)
             tmp.put("offsetY", progress.offsetY)
+            tmp.put("pageOffsetX", progress.pageOffsetX)
+            tmp.put("pageOffsetY", progress.pageOffsetY)
             tmp.put("autoCrop", progress.autoCrop)
             tmp.put("reflow", progress.reflow)
             tmp.put("isFavorited", progress.isFavorited)
             tmp.put("inRecent", progress.inRecent)
             tmp.put("scrollOrientation", progress.scrollOrientation)
+            tmp.put("screenOrientation", progress.screenOrientation)
             tmp.put("reflowFontSize", progress.reflowFontSize)
             tmp.put("reflowWordSpacing", progress.reflowWordSpacing)
             ja.put(tmp)
@@ -70,6 +73,8 @@ object BookProgressParser {
             bean.rotation = jsonobject.optInt("rotation")
             bean.offsetX = jsonobject.optInt("offsetX")
             bean.offsetY = jsonobject.optInt("offsetY")
+            bean.pageOffsetX = jsonobject.optInt("pageOffsetX")
+            bean.pageOffsetY = jsonobject.optInt("pageOffsetY")
             bean.autoCrop = jsonobject.optInt("autoCrop")
             bean.reflow = jsonobject.optInt("reflow")
             bean.isFavorited = jsonobject.optInt("isFavorited")
@@ -78,6 +83,11 @@ object BookProgressParser {
                 bean.scrollOrientation = jsonobject.optInt("scrollOrientation")
             } else {
                 bean.scrollOrientation = 1
+            }
+            if (jsonobject.has("screenOrientation")) {
+                bean.screenOrientation = jsonobject.optInt("screenOrientation")
+            } else {
+                bean.screenOrientation = -1
             }
             bean.reflowFontSize = jsonobject.optDouble("reflowFontSize", 1.0).toFloat()
             bean.reflowWordSpacing = jsonobject.optDouble("reflowWordSpacing", 0.3).toFloat()

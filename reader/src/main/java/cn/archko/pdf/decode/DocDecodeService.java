@@ -283,7 +283,7 @@ public class DocDecodeService {
         APage aPage = aPageList.get(task.pageNumber);
         float pageWidthPts = aPage.getWidth(task.crop);
         float pageHeightPts = aPage.getHeight(task.crop);
-        float renderDpi = ReflowHelper.renderDpiForPage(pageWidthPts, pageHeightPts);
+        float renderDpi = task.dpi > 0 ? ReflowHelper.renderDpiForPage(pageWidthPts, pageHeightPts) : 0f;
         if (task.dpi > 0 && cache != null) {
             reflowKey = cache.buildKey(
                     task.pageNumber,
@@ -336,14 +336,34 @@ public class DocDecodeService {
 
         Rect cropBounds;
         if (task.crop) {
-            cropBounds = cropPage(vuPage);
-            aPage.setCropBounds(cropBounds);
+            cropBounds = aPage.getCropBounds();
+            if (cropBounds == null) {
+                cropBounds = cropPage(vuPage);
+                aPage.setCropBounds(cropBounds);
+            }
         } else {
             cropBounds = new Rect(0, 0, (int) aPage.getWidth(), (int) aPage.getHeight());
         }
 
         //scale需要在切边后计算,否则缩放值是不对
-        float scale = renderDpi / 72f;
+        float scale;
+        if (task.dpi > 0) {
+            scale = renderDpi / 72f;
+        } else {
+            // 非重排渲染（缩略图/列表）按容器宽度缩放，避免按最大 DPI 渲染出超大位图
+            float croppedWidth = aPage.getWidth(task.crop);
+            int targetWidth = getTargetWidth();
+            if (targetWidth <= 0) {
+                targetWidth = 360;
+            }
+            if (croppedWidth <= 0f) {
+                croppedWidth = pageWidthPts;
+            }
+            scale = croppedWidth > 0f ? targetWidth / croppedWidth * task.zoom : 1f;
+            if (scale <= 0f) {
+                scale = 1f;
+            }
+        }
         Rect rect = getScaledSize(task, aPage, scale, task.crop);
         bitmap = vuPage.renderBitmap(
                 cropBounds,
@@ -461,11 +481,11 @@ public class DocDecodeService {
     }
 
     private int getTargetWidth() {
-        return containerView.getWidth();
+        return containerView == null ? 0 : containerView.getWidth();
     }
 
     private int getTargetHeight() {
-        return containerView.getHeight();
+        return containerView == null ? 0 : containerView.getHeight();
     }
 
     private void updateImage(final DecodeTask task, Bitmap bitmap, List<Bitmap> bitmaps) {

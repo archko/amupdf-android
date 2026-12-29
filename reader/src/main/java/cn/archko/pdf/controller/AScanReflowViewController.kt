@@ -55,7 +55,8 @@ import org.vudroid.core.models.ZoomModel
  * 重排比较麻烦,一是要调整合适的高宽,二是页码进度不好控制.
  * 一个页面重排后会分为几个页面,需要重新计算页码与大纲对应关系,这个对应关系比较糟糕
  * 重排需要先对图片解码,然后再重新分割组合,所以暂时只支持pdf,其它格式按原来的重排规则.
- * 重排模式,不支持手势放大缩小,大纲也不支持或者大纲只支持原始页面,不支持重排后的页面
+ * 重排模式支持手势缩放与拖动,缩放只作用于当前已解码图片的显示,不重新解码;
+ * 大纲也不支持或者大纲只支持原始页面,不支持重排后的页面
  *
  * @author: archko 2024/8/25 :12:43
  */
@@ -68,7 +69,7 @@ class AScanReflowViewController(
     private var pageController: IPageController?,
     private var controllerListener: ControllerListener?,
 ) :
-    OutlineListener, AViewController {
+OutlineListener, AViewController {
 
     private lateinit var mRecyclerView: PdfRecyclerView
     private lateinit var mPageSizes: List<APage>
@@ -104,6 +105,7 @@ class AScanReflowViewController(
                 valueTo = 0.8f
                 stepSize = 0.05f
                 value = (Math.round(getWordSpacing() * 20f) / 20f).coerceIn(0.05f, 0.8f)
+                setLabelFormatter { value -> String.format(Locale.US, "%.2f", value) }
             }
             fontSlider = mStyleControls!!.findViewById(R.id.font_slider)
             fontSlider?.apply {
@@ -112,6 +114,7 @@ class AScanReflowViewController(
                 value = getFontSize().let {
                     (Math.round(it * 10f) / 10f).coerceIn(0.5f, 2.4f)
                 }
+                setLabelFormatter { value -> String.format(Locale.US, "%.1f", value) }
             }
 
             val lp = RelativeLayout.LayoutParams(
@@ -142,17 +145,20 @@ class AScanReflowViewController(
     private fun applyFontSize(old: Float) {
         setFontSize(old)
         widthHeightMap.clear()
+        mRecyclerView.resetZoom()
         notifyDataSetChanged()
     }
 
     private fun applyWordSpacing(old: Float) {
         setWordSpacing(old)
         widthHeightMap.clear()
+        mRecyclerView.resetZoom()
         notifyDataSetChanged()
     }
 
     private var crop: Boolean = false
     private var scrollOrientation = LinearLayoutManager.VERTICAL
+    private var dividerDecoration: ViewerDividerItemDecoration? = null
 
     private var decodeService: DocDecodeService? = null
 
@@ -194,16 +200,17 @@ class AScanReflowViewController(
     private fun initView() {
         val zoomModel = ZoomModel()
 
-        docViewModel.bookProgress?.run {
-            zoomModel.zoom = this.zoomLevel / 1000
-            scrollOrientation = docViewModel.bookProgress?.scrollOrientation ?: 1
+        docViewModel.bookProgress?.let { progress ->
+            zoomModel.zoom = progress.zoomLevel / 1000
+            scrollOrientation = progress.scrollOrientation
         }
 
         initDecodeService()
 
         val gestureDetector = GestureDetector(context, MySimpleOnGestureListener())
         mRecyclerView = PdfRecyclerView(context)
-        mRecyclerView.setZoomEnabled(false)
+        mRecyclerView.setZoomEnabled(true)
+        mRecyclerView.setMaxZoom(4f)
 
         val iView = object : IView {
             override fun getWidth(): Int {
@@ -219,10 +226,12 @@ class AScanReflowViewController(
         with(mRecyclerView) {
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             isNestedScrollingEnabled = false
-            layoutManager = ExtraSpaceLinearLayoutManager(context, LinearLayoutManager.VERTICAL)
+            layoutManager = ExtraSpaceLinearLayoutManager(context, scrollOrientation)
             this.gestureDetector = gestureDetector
 
-            addItemDecoration(ViewerDividerItemDecoration(LinearLayoutManager.VERTICAL))
+            dividerDecoration = ViewerDividerItemDecoration(scrollOrientation).also {
+                addItemDecoration(it)
+            }
             addOnScrollListener(object : ARecyclerView.OnScrollListener() {
                 override fun onScrollStateChanged(recyclerView: ARecyclerView, newState: Int) {
                     if (newState == ARecyclerView.SCROLL_STATE_IDLE) {
@@ -231,6 +240,9 @@ class AScanReflowViewController(
                 }
 
                 override fun onScrolled(recyclerView: ARecyclerView, dx: Int, dy: Int) {
+                    if (dx != 0 || dy != 0) {
+                        updateProgress(getCurrentPos())
+                    }
                 }
             })
         }
@@ -357,29 +369,54 @@ class AScanReflowViewController(
         return mRecyclerView
     }
 
-    private fun gotoPage(pos: Int) {
-        if (pos > 0) {
-            val layoutManager = mRecyclerView.layoutManager
+        private fun gotoPage(pos: Int) {
+            val pageOffset = getSavedPageOffset()
+            if (pos >= 0) {
+                val layoutManager = mRecyclerView.layoutManager
 
-            val vto: ViewTreeObserver = mRecyclerView.viewTreeObserver
-            vto.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
-                override fun onGlobalLayout() {
-                    mRecyclerView.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                    Logcat.d(TAG, "onGlobalLayout:$this,pos:$pos")
-                    mRecyclerView.postDelayed({
-                        layoutManager!!.scrollToPosition(pos)
-                        mRecyclerView.requestLayout()
-                    }, 10L)
-                }
-            })
+                val vto: ViewTreeObserver = mRecyclerView.viewTreeObserver
+                vto.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+                    override fun onGlobalLayout() {
+                        mRecyclerView.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                        Logcat.d(TAG, "onGlobalLayout:$this,pos:$pos,offset:$pageOffset")
+                        mRecyclerView.postDelayed({
+                            (layoutManager as? LinearLayoutManager)
+                            ?.scrollToPositionWithOffset(pos, -pageOffset)
+                            mRecyclerView.requestLayout()
+                        }, 10L)
+                    }
+                })
+            }
         }
-    }
 
-    override fun getCurrentBitmap(): Bitmap? {
-        val bitmap = BitmapCache.getInstance()
-            .getBitmap(generateCacheKey(getCurrentPos(), viewWidth, viewHeight, crop, RENDER_SCALE))
-        return bitmap
-    }
+        private fun getCurrentPageOffset(): Int {
+            val layoutManager = mRecyclerView.layoutManager as? LinearLayoutManager ?: return 0
+            val position = layoutManager.findFirstVisibleItemPosition()
+            if (position < 0) {
+                return 0
+            }
+            val child = layoutManager.findViewByPosition(position) ?: return 0
+            return if (layoutManager.orientation == LinearLayoutManager.HORIZONTAL) {
+                (mRecyclerView.paddingLeft - child.left).coerceAtLeast(0)
+            } else {
+                (mRecyclerView.paddingTop - child.top).coerceAtLeast(0)
+            }
+        }
+
+        private fun getSavedPageOffset(): Int {
+            val progress = docViewModel.bookProgress ?: return 0
+            return if (scrollOrientation == LinearLayoutManager.HORIZONTAL) {
+                progress.pageOffsetX
+            } else {
+                progress.pageOffsetY
+            }
+        }
+
+        override fun getCurrentBitmap(): Bitmap? {
+            val bitmap = BitmapCache.getInstance()
+                .getBitmap(generateCacheKey(getCurrentPos(), viewWidth, viewHeight, crop, RENDER_SCALE))
+            return bitmap
+        }
 
     override fun getCurrentContent(start: Int, end: Int): List<String>? {
         return null
@@ -413,8 +450,18 @@ class AScanReflowViewController(
         return mPageSizes.size
     }
 
-    override fun setOrientation(ori: Int) {
-    }
+        override fun setOrientation(ori: Int) {
+            if (scrollOrientation == ori) {
+                return
+            }
+            val currentPos = getCurrentPos()
+            scrollOrientation = ori
+            val layoutManager = mRecyclerView.layoutManager as? LinearLayoutManager ?: return
+            layoutManager.orientation = ori
+            dividerDecoration?.setOrientation(ori)
+            mRecyclerView.adapter?.notifyDataSetChanged()
+            layoutManager.scrollToPosition(currentPos)
+        }
 
     override fun setSelection(selection: Boolean) {
     }
@@ -507,6 +554,7 @@ class AScanReflowViewController(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         mRecyclerView.stopScroll()
+        mRecyclerView.resetZoom()
 
         viewWidth = Utils.dipToPixel(newConfig.screenWidthDp.toFloat())
         viewHeight = Utils.dipToPixel(newConfig.screenHeightDp.toFloat())
@@ -594,24 +642,26 @@ class AScanReflowViewController(
         mRecyclerView.postDelayed({ mRecyclerView.adapter?.notifyDataSetChanged() }, 250L)
     }
 
-    override fun onPause() {
-        if (null != docViewModel.bookProgress) {
-            docViewModel.bookProgress!!.reflow = BookProgress.REFLOW_SCAN
-            var savePos = getCurrentPos() + 1
-            val lastPos = getLastPos()
-            if (lastPos == mPageSizes.size - 1) {
-                savePos = lastPos
+        override fun onPause() {
+            if (null != docViewModel.bookProgress) {
+                docViewModel.bookProgress!!.reflow = BookProgress.REFLOW_SCAN
+                val savePos = getCurrentPos()
+                val offset = getCurrentPageOffset()
+                val offsetX = if (scrollOrientation == LinearLayoutManager.HORIZONTAL) offset else 0
+                val offsetY = if (scrollOrientation == LinearLayoutManager.VERTICAL) offset else 0
+                docViewModel.saveBookProgress(
+                    mPath,
+                    mPageSizes.size,
+                    savePos,
+                    docViewModel.bookProgress!!.zoomLevel,
+                    -1,
+                    -1,
+                    offsetX,
+                    offsetY,
+                    scrollOrientation
+                )
             }
-            docViewModel.saveBookProgress(
-                mPath,
-                mPageSizes.size,
-                savePos,
-                docViewModel.bookProgress!!.zoomLevel,
-                -1,
-                0
-            )
         }
-    }
 
     override fun onDestroy() {
         Logcat.d(TAG, "ScanReflow.onDestroy")

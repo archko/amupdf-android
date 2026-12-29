@@ -19,6 +19,7 @@ import cn.archko.pdf.core.common.PdfOptionRepository
 import cn.archko.pdf.core.common.TtsHelper
 import cn.archko.pdf.core.entity.APage
 import cn.archko.pdf.core.entity.BookProgress
+import cn.archko.pdf.core.entity.CropMode
 import cn.archko.pdf.core.entity.PathConfig
 import cn.archko.pdf.core.entity.ReflowBean
 import cn.archko.pdf.core.entity.TtsBean
@@ -48,14 +49,15 @@ open class ANormalViewController(
     protected var context: FragmentActivity,
     private val scope: CoroutineScope,
     protected val mControllerLayout: RelativeLayout,
-    private var docViewModel: DocViewModel,
+    protected var docViewModel: DocViewModel,
     private var mPath: String,
     var annotationManager: AnnotationManager? = null,
     protected var pageController: IPageController?,
     protected var controllerListener: ControllerListener?,
 ) :
-    OutlineListener, AViewController {
+OutlineListener, AViewController {
     private var crop: Boolean = true
+    protected var cropMode: Int = CropMode.NONE
 
     protected lateinit var documentView: DocumentView
     private lateinit var frameLayout: RelativeLayout
@@ -65,14 +67,14 @@ open class ANormalViewController(
 
     private lateinit var currentPageModel: CurrentPageModel
 
-    private var mPageSizes: List<APage>? = null
+    protected var mPageSizes: List<APage>? = null
     private var scrollOrientation = LinearLayoutManager.VERTICAL
     private var isDocLoaded: Boolean = false
     protected var document: CodecDocument? = null
     private var searchFragment: SearchFragment? = null
 
     private var simpleGestureListener: DocViewListener = object :
-        DocViewListener {
+    DocViewListener {
         override fun onSingleTapConfirmed(ev: MotionEvent, currentPage: Int) {
             controllerListener?.onSingleTapConfirmed(ev, currentPage)
         }
@@ -83,10 +85,6 @@ open class ANormalViewController(
 
         override fun setCurrentPage(page: Int) {
             updateProgress(page)
-        }
-
-        override fun selectedText(text: String) {
-            controllerListener?.selectedText(text)
         }
     }
     val clickListener = object : ClickListener<View> {
@@ -106,13 +104,13 @@ open class ANormalViewController(
     private fun initView() {
         val zoomModel = ZoomModel()
 
-        var offsetX = 0
-        var offsetY = 0
-        docViewModel.bookProgress?.run {
-            zoomModel.zoom = this.zoomLevel / 1000
-            offsetX = this.offsetX
-            offsetY = this.offsetY
-            scrollOrientation = docViewModel.bookProgress?.scrollOrientation ?: 1
+        var pageOffsetX = 0
+        var pageOffsetY = 0
+        docViewModel.bookProgress?.let { progress ->
+            zoomModel.zoom = progress.zoomLevel / 1000
+            pageOffsetX = progress.pageOffsetX
+            pageOffsetY = progress.pageOffsetY
+            scrollOrientation = progress.scrollOrientation
         }
 
         val progressModel = DecodingProgressModel()
@@ -123,8 +121,8 @@ open class ANormalViewController(
             context,
             zoomModel,
             scrollOrientation,
-            offsetX,
-            offsetY,
+            pageOffsetX,
+            pageOffsetY,
             progressModel,
             currentPageModel,
             simpleGestureListener
@@ -163,7 +161,7 @@ open class ANormalViewController(
     fun loadDocument() {
         instance.diskIO().execute {
             try {
-                document = decodeService!!.open(mPath, true, crop)
+                document = decodeService!!.open(mPath, true, cropMode)
             } catch (_: Exception) {
             }
             instance.mainThread().execute {
@@ -185,7 +183,8 @@ open class ANormalViewController(
 
     override fun init() {
         Logcat.d("init:")
-        crop = docViewModel.checkCrop()
+        cropMode = docViewModel.getCropMode()
+        crop = CropMode.isEnabled(cropMode)
 
         gotoPage(docViewModel.getCurrentPage())
 
@@ -193,7 +192,7 @@ open class ANormalViewController(
     }
 
     open fun doLoadDoc(pageSizeBean: APageSizeLoader.PageSizeBean, document: CodecDocument) {
-        Logcat.d("doLoadDoc:${pageSizeBean.crop}, ${pageSizeBean.List!!.size}")
+        Logcat.d("doLoadDoc:${pageSizeBean.cropMode}, ${pageSizeBean.List!!.size}")
         this.mPageSizes = pageSizeBean.List!!
         if (null == mPageSizes) {
             return
@@ -232,12 +231,10 @@ open class ANormalViewController(
     }
 
     private fun gotoPage(pos: Int) {
-        if (pos > 0) {
-            documentView.goToPage(
-                pos,
-                docViewModel.bookProgress!!.offsetX,
-                docViewModel.bookProgress!!.offsetY
-            )
+        if (pos >= 0) {
+            val pageOffsetX = docViewModel.bookProgress?.pageOffsetX ?: 0
+            val pageOffsetY = docViewModel.bookProgress?.pageOffsetY ?: 0
+            documentView.goToPage(pos, pageOffsetX, pageOffsetY)
         }
         //mPageControls?.hide()
     }
@@ -270,6 +267,10 @@ open class ANormalViewController(
         documentView.setDraw(draw)
     }
 
+    fun setTwoColumn(twoColumn: Boolean) {
+        documentView.setTwoColumn(twoColumn)
+    }
+
     override fun setDrawConfig(pathConfig: PathConfig) {
         documentView.setDrawConfig(pathConfig)
     }
@@ -279,12 +280,16 @@ open class ANormalViewController(
     }
 
     override fun setOrientation(ori: Int) {
+        if (scrollOrientation == ori && documentView.oriention == ori) {
+            return
+        }
         scrollOrientation = ori
-        documentView.oriention = ori
+        documentView.setOriention(ori)
     }
 
     override fun setCrop(crop: Boolean) {
         this.crop = crop
+        cropMode = if (crop) CropMode.AUTO else CropMode.NONE
     }
 
     override fun getCrop(): Boolean {
@@ -492,13 +497,17 @@ open class ANormalViewController(
                 savePos,
                 documentView.zoomModel.zoom * 1000f,
                 documentView.scrollX,
-                documentView.scrollY
+                documentView.scrollY,
+                documentView.getCurrentPageOffsetX(),
+                documentView.getCurrentPageOffsetY(),
+                documentView.getOriention()
             )
         }
     }
 
     override fun onDestroy() {
         Logcat.d("normal.onDestroy")
+        thumbnailView?.release()
         decodeService?.recycle()
     }
 
