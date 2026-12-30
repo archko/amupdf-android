@@ -37,6 +37,7 @@ import cn.archko.pdf.core.entity.ResponseHandler
 import cn.archko.pdf.core.listeners.DataListener
 import cn.archko.pdf.core.utils.LengthUtils
 import cn.archko.pdf.core.utils.Utils
+import cn.archko.pdf.utils.FetcherUtils
 import cn.archko.pdf.core.widgets.ColorItemDecoration
 import cn.archko.pdf.viewmodel.HistoryViewModel
 import cn.archko.pdf.viewmodel.HistoryViewModel.Companion.STYLE_GRID
@@ -130,6 +131,7 @@ class HistoryFragment : BrowserFragment() {
             }
         }
         if (book != null) {
+            FetcherUtils.invalidateCover(requireContext(), book!!.file?.absolutePath)
             historyViewModel.updateItem(book!!)
         } else {
             onRefresh()
@@ -420,6 +422,7 @@ class HistoryFragment : BrowserFragment() {
     }
 
     override fun onRefresh() {
+        FetcherUtils.invalidateAllCovers(requireContext())
         reset()
         getHistory()
     }
@@ -473,6 +476,7 @@ class HistoryFragment : BrowserFragment() {
         val entryList = args[1] as ArrayList<FileBean>
         mSwipeRefreshWidget.isRefreshing = false
         bookAdapter?.submitList(entryList)
+        bookAdapter?.notifyDataSetChanged()
         updateLoadingStatus(totalCount)
     }
 

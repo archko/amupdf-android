@@ -3,6 +3,7 @@ package cn.archko.pdf.utils
 import android.content.Context
 import android.widget.ImageView
 import cn.archko.pdf.decode.PdfFetcherData
+import coil3.SingletonImageLoader
 import coil3.load
 
 /**
@@ -26,5 +27,25 @@ object FetcherUtils {
             .target(imageView)
             .build()
         ImageLoader.Builder(context).build().enqueue(req)*/
+    }
+
+    fun invalidateCover(context: Context, path: String?) {
+        if (path.isNullOrEmpty()) {
+            return
+        }
+        val memoryCache = SingletonImageLoader.get(context).memoryCache ?: return
+        val coverKey = "path_$path"
+        val keys = memoryCache.keys.filter { it.key == coverKey }
+        for (key in keys) {
+            memoryCache.remove(key)
+        }
+    }
+
+    fun invalidateAllCovers(context: Context) {
+        val memoryCache = SingletonImageLoader.get(context).memoryCache ?: return
+        val keys = memoryCache.keys.filter { it.key.startsWith("path_") }
+        for (key in keys) {
+            memoryCache.remove(key)
+        }
     }
 }
