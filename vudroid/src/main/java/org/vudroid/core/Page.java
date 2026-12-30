@@ -199,8 +199,7 @@ public class Page {
 
     private Paint fillPaint() {
         final Paint fillPaint = new Paint();
-        //fillPaint.setColor(Color.GRAY);
-        fillPaint.setColor(Color.WHITE);    //scroll back show white bg
+        fillPaint.setColor(Color.GRAY);
         fillPaint.setStyle(Paint.Style.FILL);
         fillPaint.setColorFilter(filter);
         fillPaint.setFilterBitmap(true);
@@ -223,7 +222,7 @@ public class Page {
         final TextPaint paint = new TextPaint();
         paint.setColor(Color.BLUE);
         paint.setAntiAlias(true);
-        paint.setTextSize(45);
+        paint.setTextSize(40);
         paint.setTextAlign(Paint.Align.CENTER);
         return paint;
     }
@@ -763,11 +762,14 @@ public class Page {
             }
             oldIterator.remove();
         }
+        //只有首次加载(旧层级为-1)才等待全部可见tile;缩放切换时保留旧层级渐进替换,
+        //避免缩放过程中整页在缩略图/新旧层级之间闪动
+        boolean firstLoad = lodLevel < 0;
         visibleTiles.clear();
         lodCols = cols;
         lodRows = rows;
         lodLevel = level;
-        waitAllTiles = !crop;
+        waitAllTiles = !crop && firstLoad;
         lastRowStart = Integer.MIN_VALUE;
         lastRowEnd = Integer.MIN_VALUE;
         lastColStart = Integer.MIN_VALUE;
