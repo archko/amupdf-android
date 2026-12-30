@@ -645,8 +645,9 @@ public class Page {
         if (maxPx <= 0f) {
             return -1;
         }
+        //向上取整,保证当前层级的解码分辨率不低于显示分辨率,避免tile被放大后发虚
         double level = 2.0 * Math.log(maxPx / TILE_MAX_PX) / Math.log(2.0);
-        return Math.max(0, (int) Math.round(level));
+        return Math.max(0, (int) Math.ceil(level - 1e-6));
     }
 
     private int[] computeLodGrid(int level) {

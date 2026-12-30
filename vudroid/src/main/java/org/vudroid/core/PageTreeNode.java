@@ -42,6 +42,7 @@ public class PageTreeNode {
     private Paint bmPaint() {
         final Paint paint = new Paint();
         paint.setColorFilter(filter);
+        paint.setFilterBitmap(true);
         return paint;
     }
 
