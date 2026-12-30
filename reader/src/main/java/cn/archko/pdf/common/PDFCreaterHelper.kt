@@ -29,6 +29,7 @@ import com.artifex.mupdf.fitz.DocumentWriter
 import com.artifex.mupdf.fitz.Image
 import com.artifex.mupdf.fitz.Matrix
 import com.artifex.mupdf.fitz.PDFDocument
+import com.artifex.mupdf.fitz.PDFGraftMap
 import com.artifex.mupdf.fitz.PDFObject
 import com.artifex.mupdf.fitz.Page
 import com.artifex.mupdf.fitz.Rect
@@ -862,18 +863,17 @@ object PDFCreaterHelper {
         rangeInput: String
     ): Int {
         try {
-            val checkDoc = Document.openDocument(inputFile)
-            if (checkDoc !is PDFDocument) {
+            val probe = Document.openDocument(inputFile)
+            if (probe !is PDFDocument) {
                 System.err.println("输入文件不是PDF格式")
+                probe.destroy()
                 return -1
             }
-            val totalPages = checkDoc.countPages()
-            checkDoc.destroy()
-
-            println("源PDF总页数: $totalPages")
+            val totalPages = probe.countPages()
+            probe.destroy()
 
             val ranges = parseRanges(rangeInput, totalPages)
-            if (ranges == null || ranges.isEmpty()) {
+            if (ranges.isNullOrEmpty()) {
                 System.err.println("无效的页面范围")
                 return -1
             }
@@ -882,33 +882,42 @@ object PDFCreaterHelper {
 
             for ((index, range) in ranges.withIndex()) {
                 val (startPage, endPage) = range
-                println("处理范围: $startPage-$endPage")
+                val src = Document.openDocument(inputFile) as PDFDocument
+                val sanitizeTemp = File.createTempFile("pdf_sanitize_", ".pdf", outDir)
+
+                var out: PDFDocument? = null
+                var graftMap: PDFGraftMap? = null
 
                 try {
-                    // 创建临时文件
-                    val tempFile = File.createTempFile("pdf_split_", ".pdf")
-
-                    // 先保存一份完整的副本到临时文件
-                    val sourceDoc = Document.openDocument(inputFile) as PDFDocument
-                    sourceDoc.save(tempFile.absolutePath, "compress")
-                    sourceDoc.destroy()
-
-                    // 重新打开临时文件进行编辑
-                    val editDoc = Document.openDocument(tempFile.absolutePath) as PDFDocument
-
-                    // 构建要保留的页面列表（0-based index）
                     val pagesToKeep = (startPage - 1 until endPage).toSet()
 
-                    // 从后往前删除不需要的页面
                     for (pageIndex in totalPages - 1 downTo 0) {
                         if (pageIndex !in pagesToKeep) {
-                            editDoc.deletePage(pageIndex)
+                            src.deletePage(pageIndex)
                         }
                     }
 
-                    println("保留页面: $startPage-$endPage, 当前文档页数: ${editDoc.countPages()}")
+                    // 第一步：触发 sanitize，让每页只保留实际使用的资源
+                    src.save(
+                        sanitizeTemp.absolutePath,
+                        "sanitize,garbage=compact,compress,objstms"
+                    )
 
-                    // 保存最终文件
+                    // 第二步：像 merge 一样重新构建一个干净文档
+                    out = PDFDocument()
+                    graftMap = out.newPDFGraftMap()
+
+                    val keptPageCount = src.countPages()
+                    for (p in 0 until keptPageCount) {
+                        graftMap.graftPage(-1, src, p)
+                    }
+
+                    graftMap.destroy()
+                    graftMap = null
+
+                    // 可选：进一步裁剪字体，只保留用到的字形
+                    // out.subsetFonts()
+
                     val outputFileName = if (ranges.size == 1) {
                         "$outputBaseName.pdf"
                     } else {
@@ -916,19 +925,18 @@ object PDFCreaterHelper {
                     }
                     val outputFile = File(outDir, outputFileName)
 
-                    // 使用 clean 选项，这会清理未使用的对象
-                    editDoc.save(outputFile.absolutePath, "clean,compress,garbage")
-                    editDoc.destroy()
+                    out.save(outputFile.absolutePath, "garbage=4,compress,objstms")
 
-                    // 删除临时文件
-                    tempFile.delete()
-
-                    println("已保存: ${outputFile.absolutePath}")
                     successCount++
-
+                    println("已保存: ${outputFile.absolutePath}")
                 } catch (e: Exception) {
                     System.err.println("处理范围 $startPage-$endPage 时出错: ${e.message}")
                     e.printStackTrace()
+                } finally {
+                    graftMap?.destroy()
+                    out?.destroy()
+                    src.destroy()
+                    sanitizeTemp.delete()
                 }
             }
 
@@ -950,52 +958,99 @@ object PDFCreaterHelper {
         outputFile: String,
         pdfFiles: List<String>
     ): Int {
+        if (pdfFiles.isEmpty()) {
+            System.err.println("没有要合并的PDF文件")
+            return -1
+        }
+
+        val mergedDoc = PDFDocument()
+        var successCount = 0
+
         try {
-            if (pdfFiles.isEmpty()) {
-                System.err.println("没有要合并的PDF文件")
-                return -1
-            }
+            for ((index, pdfPath) in pdfFiles.withIndex()) {
+                val opened = Document.openDocument(pdfPath)
+                if (opened !is PDFDocument) {
+                    System.err.println("文件 $pdfPath 不是有效的PDF格式")
+                    opened.destroy()
+                    continue
+                }
 
-            val firstPdfPath = pdfFiles[0]
-            val mergedDoc = Document.openDocument(firstPdfPath) as PDFDocument
+                var graftMap: PDFGraftMap? = null
 
-            var successCount = 0
-            println("以文件 $firstPdfPath 为基础（${mergedDoc.countPages()}页），开始合并后续文件...")
-
-            for ((index, pdfPath) in pdfFiles.withIndex().filter { it.index >= 1 }) {
                 try {
-                    val sourceDoc = Document.openDocument(pdfPath)
-                    if (sourceDoc !is PDFDocument) {
-                        System.err.println("文件 $pdfPath 不是有效的PDF格式")
-                        sourceDoc.destroy()
-                        continue
-                    }
-
-                    val pageCount = sourceDoc.countPages()
+                    val pageCount = opened.countPages()
                     println("正在合并文件 ${index + 1}/${pdfFiles.size}: $pdfPath (${pageCount}页)")
 
-                    // 将源文档的所有页面 graft 到合并文档末尾
+                    // 关键：一个源文件只建一个 map，页面间共享的字体/图片只复制一次
+                    graftMap = mergedDoc.newPDFGraftMap()
+
                     for (pageIndex in 0 until pageCount) {
-                        mergedDoc.graftPage(-1, sourceDoc, pageIndex)
+                        graftMap.graftPage(-1, opened, pageIndex)
                     }
 
-                    sourceDoc.destroy()
                     successCount++
                 } catch (e: Exception) {
                     System.err.println("处理文件 $pdfPath 时出错: ${e.message}")
                     e.printStackTrace()
+                } finally {
+                    graftMap?.destroy()
+                    opened.destroy()
                 }
             }
 
-            mergedDoc.save(outputFile, "incremental")
-            mergedDoc.destroy()
+            // 关键：不要 incremental
+            // garbage=4 会深度比较并去重 stream，合并分片文件时效果最明显，但比较慢
+            mergedDoc.save(outputFile, "garbage=4,compress,objstms")
 
-            println("PDF合并成功: $outputFile (合并了 ${successCount + 1} 个文件)")
+            println("PDF合并成功: $outputFile (合并了 $successCount 个文件)")
             return successCount
         } catch (e: Exception) {
             System.err.println("合并PDF时出错: ${e.message}")
             e.printStackTrace()
             return -1
+        } finally {
+            mergedDoc.destroy()
+        }
+    }
+
+    //不经过 split 文件，直接从原文件按范围合并
+    //如果你的场景就是“从同一个原 PDF 选几段范围合成一个文件”，最好的方式是不生成分片，直接用原文件 + 一个 PDFGraftMap：
+    fun mergeRangesFromSource(
+        inputFile: String,
+        outputFile: String,
+        ranges: List<Pair<Int, Int>> // 1-based，闭区间
+    ): Int {
+        var source: PDFDocument? = null
+        var output: PDFDocument? = null
+        var graftMap: PDFGraftMap? = null
+
+        try {
+            source = Document.openDocument(inputFile) as? PDFDocument
+                ?: return -1
+
+            output = PDFDocument()
+            graftMap = output.newPDFGraftMap()
+
+            var pageCount = 0
+            for ((startPage, endPage) in ranges) {
+                for (p in startPage - 1 until endPage) {
+                    graftMap.graftPage(-1, source, p)
+                    pageCount++
+                }
+            }
+
+            graftMap.destroy()
+            graftMap = null
+
+            output.save(outputFile, "garbage=4,compress,objstms")
+            return pageCount
+        } catch (e: Exception) {
+            e.printStackTrace()
+            return -1
+        } finally {
+            graftMap?.destroy()
+            source?.destroy()
+            output?.destroy()
         }
     }
 
