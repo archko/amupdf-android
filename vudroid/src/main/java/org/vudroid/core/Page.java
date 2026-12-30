@@ -72,7 +72,7 @@ public class Page {
 
     // LOD 分块：固定金字塔层级，按可见窗口维护 tile，不再递归分裂
     // 单块最大像素边长，避免超宽/超大页产生巨图导致 OOM
-    private static final int TILE_MAX_PX = 1024;
+    private static final int TILE_MAX_PX = 1536;
     private final HashMap<Long, PageTreeNode> tileMap = new HashMap<>();
     private final List<PageTreeNode> visibleTiles = new ArrayList<>();
     // 层级切换时的旧层级过渡图，新层级就绪后释放
@@ -95,6 +95,8 @@ public class Page {
     private int lodCachedLevel = -1;
     private int lodCachedCols = 1;
     private int lodCachedRows = 1;
+    //首次加载或LOD切换时先显示缩略图/旧层级,等当前可见块全部就绪后再整体替换
+    private boolean waitAllTiles = false;
 
     Page(DocumentView documentView, int index, boolean crop, ColorFilter filter) {
         this.documentView = documentView;
@@ -136,6 +138,9 @@ public class Page {
             return;
         }
         boolean tilesReady = allVisibleTilesReady();
+        if (tilesReady) {
+            waitAllTiles = false;
+        }
         if (!tilesReady) {
             //canvas.drawRect(bounds, fillPaint);
             Bitmap thumb = getBitmap();
@@ -198,6 +203,7 @@ public class Page {
         fillPaint.setColor(Color.WHITE);    //scroll back show white bg
         fillPaint.setStyle(Paint.Style.FILL);
         fillPaint.setColorFilter(filter);
+        fillPaint.setFilterBitmap(true);
         return fillPaint;
     }
 
@@ -253,7 +259,7 @@ public class Page {
         if (null == bounds) {
             return false;
         }
-        return RectF.intersects(documentView.getViewRectForPage(), bounds);
+        return RectF.intersects(documentView.getViewRect(), bounds);
     }
 
     public void setAspectRatio(int width, int height) {
@@ -288,14 +294,13 @@ public class Page {
         }
 
         if (isVisible()) {
-            if (!thumbChecked) {
+            boolean noThumb = getBitmap() == null;
+            if (!thumbChecked || (noThumb && !isDecodingNow() && !crop)) {
                 thumbChecked = true;
-                if (getBitmap() != null && !invalidateFlag) {
+                if (!noThumb && !invalidateFlag) {
                     restoreBitmapReference();
-                } else {
-                    if (!crop) {
-                        decodePageThumb();
-                    }
+                } else if (!crop) {
+                    decodePageThumb();
                 }
             }
             updateLodTiles();
@@ -416,6 +421,47 @@ public class Page {
             null);
     }
 
+    /**
+     * 预加载相邻页缩略图,只写入BitmapCache,不占用当前页的tile解码队列。
+     * 翻页时底图已经就绪,不会先出现空白或逐块变清晰。
+     */
+    void preloadThumb() {
+        if (crop || bounds == null || isDecodingNow()) {
+            return;
+        }
+        if (BitmapCache.getInstance().getBitmap(getKey()) != null) {
+            return;
+        }
+        thumbChecked = true;
+        setDecodingNow(true);
+        documentView.decodeService.decodePage(
+            getKey(),
+            null,
+            false,
+            index,
+            preloadCallback,
+            documentView.zoomModel.getZoom(),
+            null);
+    }
+
+    private final DecodeService.DecodeCallback preloadCallback = new DecodeService.DecodeCallback() {
+        @Override
+        public void decodeComplete(Bitmap bitmap, boolean isThumb, Object args) {
+            setDecodingNow(false);
+            if (bitmap == null) {
+                return;
+            }
+            if (isVisible()) {
+                setBitmap(bitmap);
+            }
+        }
+
+        @Override
+        public boolean shouldRender(int pageNumber, boolean isFullPage) {
+            return true;
+        }
+    };
+
     private void setBitmap(Bitmap newBitmap) {
         if (newBitmap == null ||
             (newBitmap != null && newBitmap.getWidth() == -1 && newBitmap.getHeight() == -1)) {
@@ -535,7 +581,7 @@ public class Page {
         }
 
         // 可见区域外的块不会创建，只保留窗口及外扩一圈的节点
-        RectF view = documentView.getViewRectForPage();
+        RectF view = documentView.getViewRect();
         float localLeft = clamp01((view.left - bounds.left) / bounds.width());
         float localRight = clamp01((view.right - bounds.left) / bounds.width());
         float localTop = clamp01((view.top - bounds.top) / bounds.height());
@@ -721,6 +767,7 @@ public class Page {
         lodCols = cols;
         lodRows = rows;
         lodLevel = level;
+        waitAllTiles = !crop;
         lastRowStart = Integer.MIN_VALUE;
         lastRowEnd = Integer.MIN_VALUE;
         lastColStart = Integer.MIN_VALUE;
@@ -733,6 +780,9 @@ public class Page {
         if (!tilesReady) {
             for (PageTreeNode tile : fallbackTiles) {
                 tile.draw(canvas);
+            }
+            if (waitAllTiles) {
+                return;
             }
         }
         for (PageTreeNode tile : visibleTiles) {
@@ -753,8 +803,15 @@ public class Page {
     }
 
     void onTileReady() {
-        if (!fallbackTiles.isEmpty() && allVisibleTilesReady()) {
+        if (!allVisibleTilesReady()) {
+            return;
+        }
+        boolean needInvalidate = waitAllTiles || !fallbackTiles.isEmpty();
+        waitAllTiles = false;
+        if (!fallbackTiles.isEmpty()) {
             releaseFallbackTiles();
+        }
+        if (needInvalidate) {
             documentView.postInvalidateNode(bounds);
         }
     }
@@ -788,6 +845,7 @@ public class Page {
             }
         }
         fallbackTiles.clear();
+        waitAllTiles = false;
         lodCols = 1;
         lodRows = 1;
         lodLevel = -1;

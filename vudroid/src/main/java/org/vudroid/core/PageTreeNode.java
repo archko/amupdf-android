@@ -96,7 +96,7 @@ public class PageTreeNode {
     }
 
     private boolean isVisible() {
-        return RectF.intersects(documentView.getViewRectForPage(), getTargetRectF());
+        return RectF.intersects(documentView.getViewRect(), getTargetRectF());
     }
 
     private RectF getTargetRectF() {

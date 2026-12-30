@@ -439,7 +439,7 @@ public class DocumentView extends View implements ZoomListener {
         }
 
         if (oriention == VERTICAL && twoColumn && twoColumnRowHeight > 0f) {
-            RectF pageViewRect = getViewRectForPage();
+            RectF pageViewRect = getViewRect();
             int firstRow = findRowForY(pageViewRect.top);
             int lastRow = findRowForY(pageViewRect.bottom - 1f);
             for (int row = firstRow; row <= lastRow; row++) {
@@ -480,6 +480,9 @@ public class DocumentView extends View implements ZoomListener {
             page.updateVisibility();
         }
 
+        // 预加载相邻页缩略图,翻页时先显示完整底图,避免逐块变清晰
+        preloadThumbnails(currentPage);
+
         // 更新离开可见范围的页面
         for (Page page : lastPages) {
             if (!visibleList.contains(page)) {
@@ -489,6 +492,62 @@ public class DocumentView extends View implements ZoomListener {
 
         lastPages.clear();
         lastPages.addAll(visibleList);
+    }
+
+    private static final float PRELOAD_SCREENS = 0.6f;
+
+    private void preloadThumbnails(int currentPage) {
+        int width = getWidth();
+        int height = getHeight();
+        if (width <= 0 || height <= 0 || pages.size() == 0) {
+            return;
+        }
+        float left = getScrollX();
+        float top = getScrollY();
+        float right = left + width;
+        float bottom = top + height;
+        if (oriention == HORIZONTAL) {
+            left -= width * PRELOAD_SCREENS;
+            right += width * PRELOAD_SCREENS;
+        } else {
+            top -= height * PRELOAD_SCREENS;
+            bottom += height * PRELOAD_SCREENS;
+        }
+
+        for (int i = currentPage; i >= 0; i--) {
+            Page page = pages.get(i);
+            if (page == null || page.bounds == null) {
+                continue;
+            }
+            if (oriention == HORIZONTAL) {
+                if (page.bounds.right < left) {
+                    break;
+                }
+            } else if (page.bounds.bottom < top) {
+                break;
+            }
+            if (page.bounds.right > left && page.bounds.left < right
+                && page.bounds.bottom > top && page.bounds.top < bottom) {
+                page.preloadThumb();
+            }
+        }
+        for (int i = currentPage + 1; i < pages.size(); i++) {
+            Page page = pages.get(i);
+            if (page == null || page.bounds == null) {
+                continue;
+            }
+            if (oriention == HORIZONTAL) {
+                if (page.bounds.left > right) {
+                    break;
+                }
+            } else if (page.bounds.top > bottom) {
+                break;
+            }
+            if (page.bounds.right > left && page.bounds.left < right
+                && page.bounds.bottom > top && page.bounds.top < bottom) {
+                page.preloadThumb();
+            }
+        }
     }
 
     public void commitZoom() {
@@ -1000,30 +1059,6 @@ public class DocumentView extends View implements ZoomListener {
             viewRectValid = true;
         }
         return viewRect;
-    }
-
-    /**
-     * 对于缩略图,需要更多的预期高度,两个方向都要处理.
-     * 有了缩略图,getViewRect()就可以不用预加载空间了.
-     *
-     * @return
-     */
-    RectF getViewRectForPage() {
-        if (viewRectForPage == null) {
-            float width = getWidth();
-            float height = getHeight();
-            float left = getScrollX();
-            float top = getScrollY();
-            if (oriention == HORIZONTAL) {
-                width = width * 1.2f;
-                left = left - width * 0.2f;
-            } else {
-                height = height * 1.2f;
-                top = top - height * 0.2f;
-            }
-            viewRectForPage = new RectF(left, top, getScrollX() + width, getScrollY() + height);
-        }
-        return viewRectForPage;
     }
 
     Rect getClipRect() {
