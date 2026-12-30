@@ -6,6 +6,7 @@ import android.graphics.RectF;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Message;
+import android.text.TextUtils;
 import android.util.Log;
 import android.util.SparseArray;
 
@@ -32,6 +33,7 @@ import cn.archko.pdf.common.ReflowCache;
 import cn.archko.pdf.common.ReflowHelper;
 import cn.archko.pdf.core.cache.BitmapCache;
 import cn.archko.pdf.core.cache.BitmapPool;
+import cn.archko.pdf.core.cache.FetcherCache;
 import cn.archko.pdf.core.common.APageSizeLoader;
 import cn.archko.pdf.core.entity.APage;
 import cn.archko.pdf.core.utils.SmartCropUtils;
@@ -176,6 +178,7 @@ public class DocDecodeService {
             return null;
         }
         reflowCache = new ReflowCache(path);
+        cacheCoverIfNeeded(path);
         int count = document.getPageCount();
         APageSizeLoader.PageSizeBean psb = APageSizeLoader.INSTANCE.loadPageSizeFromFile(count, path);
         if (null != psb) {
@@ -206,6 +209,44 @@ public class DocDecodeService {
 
     public APageSizeLoader.PageSizeBean getPageSizeBean() {
         return pageSizeBean;
+    }
+
+    private void cacheCoverIfNeeded(String path) {
+        try {
+            if (TextUtils.isEmpty(path)) {
+                return;
+            }
+            if (null != BitmapCache.getInstance().getBitmap(path)) {
+                return;
+            }
+            if (null == document || document.getPageCount() <= 0) {
+                return;
+            }
+            CodecPage vuPage = getPage(0);
+            if (null == vuPage) {
+                return;
+            }
+            int pageWidth = vuPage.getWidth();
+            int pageHeight = vuPage.getHeight();
+            if (pageWidth <= 0 || pageHeight <= 0) {
+                return;
+            }
+            float scale = 270f / pageWidth;
+            int width = Math.max(1, Math.round(scale * pageWidth));
+            int height = Math.max(1, Math.round(scale * pageHeight));
+            Bitmap bitmap = vuPage.renderBitmap(
+                    new Rect(0, 0, pageWidth, pageHeight),
+                    width,
+                    height,
+                    new RectF(0, 0, 1, 1),
+                    scale,
+                    false);
+            if (null != bitmap) {
+                FetcherCache.Companion.cacheBitmap(path, bitmap);
+            }
+        } catch (Exception e) {
+            Log.e(TAG, String.format("缓存封面失败:%s", e.getMessage()));
+        }
     }
 
     private Rect cropPage(CodecPage vuPage) {

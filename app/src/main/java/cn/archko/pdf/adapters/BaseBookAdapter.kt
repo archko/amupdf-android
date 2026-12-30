@@ -1,9 +1,11 @@
 package cn.archko.pdf.adapters
 
 import android.content.Context
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -176,12 +178,20 @@ open class BaseBookAdapter(
 
         var mName: TextView? = null
         var mIcon: ImageView? = null
+        var mCover: FrameLayout? = null
+        var mCoverTop: ImageView? = null
+        var mCoverLeft: ImageView? = null
+        var mCoverCorner: ImageView? = null
 
         var mProgressText: TextView? = null
 
         init {
             mIcon = itemView.findViewById(R.id.icon)
             mName = itemView.findViewById(R.id.name)
+            mCover = itemView.findViewById(R.id.cover)
+            mCoverTop = itemView.findViewById(R.id.cover_top)
+            mCoverLeft = itemView.findViewById(R.id.cover_left)
+            mCoverCorner = itemView.findViewById(R.id.cover_corner)
             mProgressText = itemView.findViewById(R.id.progressText)
         }
 
@@ -223,14 +233,35 @@ open class BaseBookAdapter(
                 AdapterUtils.setIcon(".$ext", mIcon!!)
             }
 
-            var lp = mIcon!!.layoutParams
-            if (null == lp) {
-                lp = LinearLayout.LayoutParams(coverWidth, coverHeight)
-                mIcon!!.setLayoutParams(lp)
-            } else {
-                lp.width = coverWidth
-                lp.height = coverHeight
+            val density = itemView.resources.displayMetrics.density
+            val leftWidth = (15 * density).toInt()
+            val topHeight = (10 * density).toInt()
+
+            mCover!!.layoutParams = LinearLayout.LayoutParams(coverWidth, coverHeight)
+            mIcon!!.layoutParams = FrameLayout.LayoutParams(
+                coverWidth - leftWidth,
+                coverHeight - topHeight
+            ).apply {
+                leftMargin = leftWidth
+                topMargin = topHeight
+                gravity = Gravity.TOP or Gravity.START
             }
+            mCoverTop!!.layoutParams = FrameLayout.LayoutParams(
+                coverWidth - leftWidth,
+                topHeight
+            ).apply {
+                leftMargin = leftWidth
+                gravity = Gravity.TOP or Gravity.START
+            }
+            mCoverLeft!!.layoutParams = FrameLayout.LayoutParams(
+                leftWidth,
+                coverHeight - topHeight
+            ).apply {
+                topMargin = topHeight
+                gravity = Gravity.TOP or Gravity.START
+            }
+            mCoverCorner!!.layoutParams = FrameLayout.LayoutParams(leftWidth, topHeight)
+
             entry.file?.absolutePath?.let { FetcherUtils.load(it, mIcon!!.context, mIcon!!) }
         }
     }

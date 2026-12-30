@@ -233,7 +233,13 @@ public class DecodeServiceBase implements DecodeService {
 
     private void cacheCoverIfNeeded() {
         try {
+            if (TextUtils.isEmpty(path)) {
+                return;
+            }
             if (null != BitmapCache.getInstance().getBitmap(path)) {
+                return;
+            }
+            if (null == document || document.getPageCount() <= 0) {
                 return;
             }
 
@@ -250,6 +256,9 @@ public class DecodeServiceBase implements DecodeService {
             };
             DecodeTask task = new DecodeTask(null, false, 0, callback, 1f, path, null, 270, 40);
             CodecPage vuPage = getPage(0);
+            if (null == vuPage) {
+                return;
+            }
             decodeThumb(task, vuPage);
         } catch (Exception e) {
             Logcat.longLog(TAG, String.format("缓存封面失败:%s", e.getMessage()));
@@ -609,14 +618,24 @@ public class DecodeServiceBase implements DecodeService {
         if (null != thumb) {
             updateThumb(task, thumb);
         } else {
-            float xs = 1f;
+            float xs = 0f;
             if (oriention == DocumentView.VERTICAL) {
-                xs = 1.0f * getTargetWidth() / vuPage.getWidth() / 4;
+                int targetWidth = null != containerView ? getTargetWidth() : 0;
+                if (targetWidth > 0) {
+                    xs = 1.0f * targetWidth / vuPage.getWidth() / 4;
+                }
             } else {
-                xs = 1.0f * getTargetHeight() / vuPage.getHeight() / 4;
+                int targetHeight = null != containerView ? getTargetHeight() : 0;
+                if (targetHeight > 0) {
+                    xs = 1.0f * targetHeight / vuPage.getHeight() / 4;
+                }
             }
-            int width = (int) (xs * vuPage.getWidth());
-            int height = (int) (xs * vuPage.getHeight());
+            if (xs <= 0f || vuPage.getWidth() <= 0) {
+                //容器还未布局时getWidth/getHeight为0,不能按0缩放,否则只会生成无效的1x1封面
+                xs = vuPage.getWidth() > 0 ? 270f / vuPage.getWidth() : 1f;
+            }
+            int width = Math.max(1, (int) (xs * vuPage.getWidth()));
+            int height = Math.max(1, (int) (xs * vuPage.getHeight()));
             Log.d(TAG, String.format("decodeThumb:%s, w-h:%s-%s-%s, %s", task.pageNumber, width, height, xs, task.decodeKey));
             thumb = vuPage.renderBitmap(
                     new Rect(0, 0, vuPage.getWidth(), vuPage.getHeight()),

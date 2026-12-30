@@ -7,7 +7,8 @@
     android:padding="4dp">
 
     <FrameLayout
-        android:layout_width="match_parent"
+        android:id="@+id/cover"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content">
 
         <ImageView
@@ -16,6 +17,27 @@
             android:layout_height="160dp"
             android:scaleType="centerCrop"
             tools:src="@drawable/ic_book_pdf" />
+
+        <ImageView
+            android:id="@+id/cover_top"
+            android:layout_width="match_parent"
+            android:layout_height="10dp"
+            android:scaleType="fitXY"
+            android:src="@drawable/components_thumbnail_top" />
+
+        <ImageView
+            android:id="@+id/cover_left"
+            android:layout_width="15dp"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY"
+            android:src="@drawable/components_thumbnail_left" />
+
+        <ImageView
+            android:id="@+id/cover_corner"
+            android:layout_width="15dp"
+            android:layout_height="10dp"
+            android:scaleType="fitXY"
+            android:src="@drawable/components_thumbnail_corner" />
 
         <TextView
             android:id="@+id/progressText"
