@@ -2,6 +2,9 @@ package com.archko.reader.pdf.decoder
 import com.archko.reader.pdf.util.Logger
 import android.content.ContentResolver
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.net.Uri
 import cn.archko.pdf.core.entity.APage
 import cn.archko.pdf.core.entity.CropMode
@@ -26,6 +29,7 @@ import com.archko.reader.pdf.util.SmartCropUtils
 import com.archko.reader.pdf.util.convertDjvuOutlinesToItems
 import java.io.File
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.round
 
 private fun decodeDjvuRegionToBitmap(
@@ -93,6 +97,7 @@ public class DjvuDecoder(
 
     private val linksCache = mutableMapOf<Int, List<Hyperlink>>()
     private var djvuLoader: DjvuLoader? = null
+    private val regionPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
 
     // 当前页整页位图缓存，避免同一页多个 tile 重复 ddjvu_page_render
     private val maxFullPageCacheBytes = 24L * 1024 * 1024
@@ -485,15 +490,27 @@ public class DjvuDecoder(
                 }
             }
 
-            // 四舍五入到内容像素边界：相邻 tile 共享公共边，不重复解码邻居像素
-            val patchX = round(region.left / scale).toInt()
-            val patchY = round(region.top / scale).toInt()
-            val pageWidth =
-                (round(region.right / scale).toInt() - patchX).coerceAtLeast(1)
-            val pageHeight =
-                (round(region.bottom / scale).toInt() - patchY).coerceAtLeast(1)
+            // jni 只接受整数源区域：多解一圈后把结果映射回请求的连续纹理区域，
+            // 不能让相邻 tile 各自四舍五入源边界后直接绘制，否则高倍放大时接缝错位。
+            val srcLeft = region.left / scale
+            val srcTop = region.top / scale
+            val srcRight = region.right / scale
+            val srcBottom = region.bottom / scale
+            if (srcRight <= srcLeft || srcBottom <= srcTop) {
+                return emptyBitmap(outWidth, outHeight)
+            }
+            val margin = ceil(2f / scale).toInt().coerceAtLeast(1)
+            val patchX = (floor(srcLeft).toInt() - margin).coerceIn(0, originalSize.width)
+            val patchY = (floor(srcTop).toInt() - margin).coerceIn(0, originalSize.height)
+            val patchRight = (ceil(srcRight).toInt() + margin).coerceIn(0, originalSize.width)
+            val patchBottom = (ceil(srcBottom).toInt() + margin).coerceIn(0, originalSize.height)
+            val pageWidth = patchRight - patchX
+            val pageHeight = patchBottom - patchY
+            if (pageWidth <= 0 || pageHeight <= 0) {
+                return emptyBitmap(outWidth, outHeight)
+            }
 
-            val bitmap = decodeDjvuRegionToBitmap(
+            val decoded = decodeDjvuRegionToBitmap(
                 loader,
                 index,
                 patchX,
@@ -503,9 +520,25 @@ public class DjvuDecoder(
                 scale,
                 originalSize.width,
                 originalSize.height
-            )
+            ) ?: return emptyBitmap(outWidth, outHeight)
 
-            bitmap ?: emptyBitmap(outWidth, outHeight)
+            val output = BitmapPool.acquire(
+                outWidth.coerceAtLeast(1),
+                outHeight.coerceAtLeast(1),
+                decoded.config ?: Bitmap.Config.ARGB_8888
+            )
+            val canvas = Canvas(output)
+            val dstLeft = patchX * scale - region.left
+            val dstTop = patchY * scale - region.top
+            val dst = RectF(
+                minOf(0f, dstLeft),
+                minOf(0f, dstTop),
+                maxOf(dstLeft + decoded.width, outWidth.toFloat()),
+                maxOf(dstTop + decoded.height, outHeight.toFloat())
+            )
+            canvas.drawBitmap(decoded, null, dst, regionPaint)
+            BitmapPool.release(decoded)
+            output
         } catch (e: Exception) {
             Logger.d("DjvuDecoder.renderPageRegion error", "${documentInfo.path ?: documentInfo.uri ?: ""}, $e")
             emptyBitmap(outWidth, outHeight)

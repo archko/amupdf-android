@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import cn.archko.pdf.core.entity.APage
@@ -27,7 +28,7 @@ import java.io.FileInputStream
 import java.util.Collections
 import java.util.LinkedHashMap
 import kotlin.math.ceil
-import kotlin.math.round
+import kotlin.math.floor
 
 /**
  * 图片文件解码器，支持多个图片文件
@@ -75,6 +76,8 @@ public class ImagesDecoder(
         }
     )
     public override var cacheBean: ReflowCacheBean? = null
+
+    private val regionPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
 
     init {
         if (documents.isEmpty()) {
@@ -253,7 +256,7 @@ public class ImagesDecoder(
         outWidth: Int,
         outHeight: Int
     ): Bitmap {
-        if (index >= documents.size || scale <= 0f) {
+        if (index < 0 || index >= documents.size || scale <= 0f || outWidth <= 0 || outHeight <= 0) {
             return emptyBitmap(outWidth, outHeight)
         }
 
@@ -262,24 +265,75 @@ public class ImagesDecoder(
             val regionDecoder = getRegionDecoder(index)
             if (regionDecoder != null) {
                 val originalSize = originalPageSizes[index]
-                // 四舍五入到内容像素边界：Page 传入的 region 由整数内容边界 × scale 得到，
-                // 相邻 tile 在公共边上得到完全相同的整数，解码区域互不重叠，
-                // 不会把邻居的一列/一行像素重复画进当前 tile。
-                val scaledRegion = android.graphics.Rect(
-                    round(region.left / scale).toInt().coerceIn(0, originalSize.width),
-                    round(region.top / scale).toInt().coerceIn(0, originalSize.height),
-                    round(region.right / scale).toInt().coerceIn(0, originalSize.width),
-                    round(region.bottom / scale).toInt().coerceIn(0, originalSize.height)
-                )
+                // region 是纹理像素坐标，连续内容范围是 region / scale。
+                // 不能把区域四舍五入到整数源像素后直接返回：相邻 tile 的源像素
+                // 取整误差会被放大到屏幕像素上，放大倍数高时就是一圈可见的接缝/错切。
+                val srcLeft = region.left / scale
+                val srcTop = region.top / scale
+                val srcRight = region.right / scale
+                val srcBottom = region.bottom / scale
+                val spanX = srcRight - srcLeft
+                val spanY = srcBottom - srcTop
+                if (spanX <= 0f || spanY <= 0f) {
+                    return emptyBitmap(outWidth, outHeight)
+                }
 
-                if (scaledRegion.width() > 0 && scaledRegion.height() > 0) {
+                // 多解码一圈源像素作为双线性采样的边缘余量，并保证重采样后的输出
+                // 始终完整覆盖请求的连续区域。
+                val margin = ceil(1f / scale).toInt().coerceAtLeast(1)
+                val decodeLeft = (floor(srcLeft).toInt() - margin).coerceIn(0, originalSize.width)
+                val decodeTop = (floor(srcTop).toInt() - margin).coerceIn(0, originalSize.height)
+                val decodeRight = (ceil(srcRight).toInt() + margin).coerceIn(0, originalSize.width)
+                val decodeBottom = (ceil(srcBottom).toInt() + margin).coerceIn(0, originalSize.height)
+                val sourceRect = android.graphics.Rect(decodeLeft, decodeTop, decodeRight, decodeBottom)
+
+                if (sourceRect.width() > 0 && sourceRect.height() > 0) {
                     val options = BitmapFactory.Options().apply {
-                        inSampleSize =
-                            calculateInSampleSizeForRegion(scaledRegion, outWidth, outHeight)
+                        inSampleSize = calculateInSampleSizeForRegion(sourceRect, outWidth, outHeight)
                     }
 
-                    val regionBitmap = regionDecoder.decodeRegion(scaledRegion, options)
-                    regionBitmap ?: emptyBitmap(outWidth, outHeight)
+                    val regionBitmap = regionDecoder.decodeRegion(sourceRect, options)
+                    if (regionBitmap == null) {
+                        emptyBitmap(outWidth, outHeight)
+                    } else {
+                        // 输出分辨率不超过纹理分辨率，放大时保持源图原生分辨率，
+                        // 同时让位图严格代表 [srcLeft, srcRight] x [srcTop, srcBottom]。
+                        val renderWidth = minOf(
+                            outWidth,
+                            ceil(spanX).toInt().coerceAtLeast(1)
+                        ).coerceAtLeast(1)
+                        val renderHeight = minOf(
+                            outHeight,
+                            ceil(spanY).toInt().coerceAtLeast(1)
+                        ).coerceAtLeast(1)
+                        val output = Bitmap.createBitmap(
+                            renderWidth,
+                            renderHeight,
+                            regionBitmap.config ?: Bitmap.Config.ARGB_8888
+                        )
+                        val canvas = Canvas(output)
+                        val dst = RectF(
+                            minOf(
+                                0f,
+                                (decodeLeft - srcLeft) / spanX * renderWidth
+                            ),
+                            minOf(
+                                0f,
+                                (decodeTop - srcTop) / spanY * renderHeight
+                            ),
+                            maxOf(
+                                (decodeRight - srcLeft) / spanX * renderWidth,
+                                renderWidth.toFloat()
+                            ),
+                            maxOf(
+                                (decodeBottom - srcTop) / spanY * renderHeight,
+                                renderHeight.toFloat()
+                            )
+                        )
+                        canvas.drawBitmap(regionBitmap, null, dst, regionPaint)
+                        regionBitmap.recycle()
+                        output
+                    }
                 } else {
                     emptyBitmap(outWidth, outHeight)
                 }

@@ -2,6 +2,9 @@ package com.archko.reader.pdf.decoder
 import com.archko.reader.pdf.util.Logger
 import android.content.ContentResolver
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.net.Uri
 import cn.archko.pdf.core.cache.BitmapPool
 import cn.archko.pdf.core.entity.APage
@@ -21,7 +24,7 @@ import com.archko.reader.pdf.entity.Item
 import com.archko.reader.pdf.entity.ReflowCacheBean
 import java.io.File
 import kotlin.math.ceil
-import kotlin.math.round
+import kotlin.math.floor
 
 /**
  * @author: archko 2025/8/9 :6:26
@@ -48,6 +51,7 @@ public class TiffDecoder(
     public override val aPageList: MutableList<APage>? = ArrayList()
     private var tiffLoader: TiffLoader? = null
     public override var cacheBean: ReflowCacheBean? = null
+    private val regionPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
 
     init {
         val docPath = documentInfo.path
@@ -200,24 +204,59 @@ public class TiffDecoder(
         outHeight: Int
     ): Bitmap {
         return try {
-            // 四舍五入到内容像素边界：相邻 tile 共享公共边，解码区域互不重叠。
-            val patchX = round(region.left / scale).toInt()
-            val patchY = round(region.top / scale).toInt()
+            if (index < 0 || index >= originalPageSizes.size ||
+                scale <= 0f || outWidth <= 0 || outHeight <= 0
+            ) {
+                return emptyBitmap(outWidth, outHeight)
+            }
             val originalSize = originalPageSizes[index]
-            val pageWidth = (round(region.right / scale).toInt() - patchX)
-                .coerceIn(1, (originalSize.width - patchX).coerceAtLeast(1))
-            val pageHeight = (round(region.bottom / scale).toInt() - patchY)
-                .coerceIn(1, (originalSize.height - patchY).coerceAtLeast(1))
-            //精度的问题,jni那边不支持小数进位四舍五入,所以这里的高宽要修正一下.
-            decodeRegionToImageBitmap(
+            val srcLeft = region.left / scale
+            val srcTop = region.top / scale
+            val srcRight = region.right / scale
+            val srcBottom = region.bottom / scale
+            if (srcRight <= srcLeft || srcBottom <= srcTop) {
+                return emptyBitmap(outWidth, outHeight)
+            }
+
+            // jni 只接受整数源区域，先向四周多解一圈，再把解码结果重采样/裁回
+            // 请求的连续纹理区域，避免相邻 tile 各自四舍五入到不同源像素后接不上。
+            val margin = ceil(2f / scale).toInt().coerceAtLeast(1)
+            val patchX = (floor(srcLeft).toInt() - margin).coerceIn(0, originalSize.width)
+            val patchY = (floor(srcTop).toInt() - margin).coerceIn(0, originalSize.height)
+            val patchRight = (ceil(srcRight).toInt() + margin).coerceIn(0, originalSize.width)
+            val patchBottom = (ceil(srcBottom).toInt() + margin).coerceIn(0, originalSize.height)
+            val pageWidth = patchRight - patchX
+            val pageHeight = patchBottom - patchY
+            if (pageWidth <= 0 || pageHeight <= 0) {
+                return emptyBitmap(outWidth, outHeight)
+            }
+
+            val decoded = decodeRegionToImageBitmap(
                 patchX,
                 patchY,
                 pageWidth,
                 pageHeight,
                 scale,
-                ceil(pageWidth * scale).toInt(),
-                ceil(pageHeight * scale).toInt()
+                ceil(pageWidth * scale).toInt().coerceAtLeast(1),
+                ceil(pageHeight * scale).toInt().coerceAtLeast(1)
             )
+            val output = BitmapPool.getInstance().acquire(
+                outWidth,
+                outHeight,
+                decoded.config ?: Bitmap.Config.ARGB_8888
+            )
+            val canvas = Canvas(output)
+            val dstLeft = patchX * scale - region.left
+            val dstTop = patchY * scale - region.top
+            val dst = RectF(
+                minOf(0f, dstLeft),
+                minOf(0f, dstTop),
+                maxOf(dstLeft + decoded.width, outWidth.toFloat()),
+                maxOf(dstTop + decoded.height, outHeight.toFloat())
+            )
+            canvas.drawBitmap(decoded, null, dst, regionPaint)
+            BitmapPool.getInstance().release(decoded)
+            output
         } catch (e: Exception) {
             Logger.e("TiffDecoder", "renderPageRegion error: $documentInfo, $e", e)
             emptyBitmap(outWidth, outHeight)

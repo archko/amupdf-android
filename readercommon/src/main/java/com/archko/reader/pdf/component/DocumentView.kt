@@ -19,6 +19,7 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.LinearLayout
+import android.widget.OverScroller
 import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
@@ -78,7 +79,7 @@ class DocumentView @JvmOverloads constructor(
     private val drawingPoints = ArrayList<Offset>()
     private var isDrawing = false
 
-    private val overScroller = android.widget.OverScroller(context)
+    private val overScroller = OverScroller(context)
     private var lastTileRefreshAt = 0L
     private var dragging = false
     private var flinging = false

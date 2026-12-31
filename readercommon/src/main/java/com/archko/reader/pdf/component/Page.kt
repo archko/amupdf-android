@@ -594,13 +594,10 @@ public class Page internal constructor(
     /**
      * 创建一个 LOD tile。
      *
-     * 这里保留无缝方案。
-     *
-     * 不增加 bleed。
-     * 不向外扩张 srcRect。
-     * 不改变 fraction。
-     *
-     * 相邻 tile 仍然使用相同的 round 边界。
+     * 解码区域按纹理像素整数边界切分，绘制矩形再由同一纹理边界反算回文档空间：
+     * 相邻 tile 共享同一纹理边界，也共享同一文档边界。
+     * 不能再用整数化的 page fraction 去绘制，否则解码区域与绘制矩形之间
+     * 会相差半个纹理像素，放大倍数高时在 tile 接缝处被放大成明显错位。
      */
     private fun createNode(
         key: Long,
@@ -667,12 +664,30 @@ public class Page internal constructor(
 
         // -----------------------------------------------------
         // 归一化绘制矩形
+        // 由实际解码的纹理边界反推，保证每个 tile 的绘制位置和解码内容一致。
+        // 页面边缘固定贴住 page 边界，避免 tx 的整数取整在页边留下亚像素空隙。
         // -----------------------------------------------------
         val snappedFraction = Rect(
-            (dstLeft - baseRect.left) / baseRect.width,
-            (dstTop - baseRect.top) / baseRect.height,
-            (dstRight - baseRect.left) / baseRect.width,
-            (dstBottom - baseRect.top) / baseRect.height
+            if (fraction.left <= 0f) {
+                0f
+            } else {
+                ((tx / scale - geometry.left) / geometry.width).coerceIn(0f, 1f)
+            },
+            if (fraction.top <= 0f) {
+                0f
+            } else {
+                ((ty / scale - geometry.top) / geometry.height).coerceIn(0f, 1f)
+            },
+            if (fraction.right >= 1f) {
+                1f
+            } else {
+                ((tx2 / scale - geometry.left) / geometry.width).coerceIn(0f, 1f)
+            },
+            if (fraction.bottom >= 1f) {
+                1f
+            } else {
+                ((ty2 / scale - geometry.top) / geometry.height).coerceIn(0f, 1f)
+            }
         )
 
         return PageNode(
@@ -1101,7 +1116,7 @@ public class Page internal constructor(
                 val state = node.bitmap
 
                 if (state != null && !state.isRecycled()) {
-                    drawBitmap(canvas, state, node.docRect(baseRect), overlap = true)
+                    drawBitmap(canvas, state, node.docRect(baseRect))
                 }
             }
         }
@@ -1114,43 +1129,30 @@ public class Page internal constructor(
             val state = node.bitmap
 
             if (state != null && !state.isRecycled()) {
-                drawBitmap(canvas, state, node.docRect(baseRect), overlap = true)
+                drawBitmap(canvas, state, node.docRect(baseRect))
             }
         }
     }
 
     /**
-     * 所有 tile 都统一使用 round。
-     * overlap = true 时把非页面边缘的右/下边界多画 1 个文档像素，
-     * 覆盖非整数缩放下 GPU 抗锯齿/双线性采样产生的 1px 接缝。
+     * 精确按节点文档矩形绘制。
+     *
+     * 之前为了补 1px 接缝把右/下边界加 1 个文档像素，但 drawBitmap 是整张
+     * 位图缩放到目标矩形，等于把整块 tile 拉伸了 1 个文档像素；
+     * zoom 越大拉伸越明显，越到 tile 边缘偏移越大，和相邻 tile 拼不上。
+     *
+     * 相邻节点的解码边界与文档边界都来自同一组共享边界，直接精确绘制即可对齐。
      */
     private fun drawBitmap(
         canvas: Canvas,
         state: BitmapState,
-        rect: Rect,
-        overlap: Boolean = false
+        rect: Rect
     ) {
-        val left = round(rect.left).toInt()
-        val top = round(rect.top).toInt()
-        var right = round(rect.right).toInt()
-        var bottom = round(rect.bottom).toInt()
-
-        if (overlap) {
-            val pageRight = round(baseRect.right).toInt()
-            val pageBottom = round(baseRect.bottom).toInt()
-            if (right < pageRight) {
-                right += 1
-            }
-            if (bottom < pageBottom) {
-                bottom += 1
-            }
-        }
-
-        val dst = android.graphics.Rect(
-            left,
-            top,
-            left + (right - left).coerceAtLeast(1),
-            top + (bottom - top).coerceAtLeast(1)
+        val dst = android.graphics.RectF(
+            rect.left,
+            rect.top,
+            rect.right.coerceAtLeast(rect.left + 1f),
+            rect.bottom.coerceAtLeast(rect.top + 1f)
         )
         canvas.drawBitmap(state.bitmap, null, dst, bitmapPaint)
     }
