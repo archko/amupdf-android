@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
@@ -17,7 +18,7 @@ import cn.archko.pdf.core.entity.ReflowStyleResult
 import cn.archko.pdf.core.utils.FontCSSGenerator
 import com.archko.reader.pdf.PdfApp
 import com.archko.reader.pdf.cache.APageSizeLoader
-import com.archko.reader.pdf.cache.BitmapPool
+import cn.archko.pdf.core.cache.BitmapPool
 import com.archko.reader.pdf.cache.CustomImageFetcher
 import com.archko.reader.pdf.cache.ImageCache
 import com.archko.reader.pdf.component.DecodeTask
@@ -46,6 +47,7 @@ import com.artifex.mupdf.fitz.android.AndroidDrawDevice
 import java.io.File
 import java.util.Collections
 import java.util.LinkedHashMap
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.round
 
 /**
@@ -126,7 +128,7 @@ public class PdfDecoder(
     public override var cacheBean: ReflowCacheBean? = null
 
     // 链接缓存，避免重复解析
-    private val linksCache = mutableMapOf<Int, List<Hyperlink>>()
+    private val linksCache = ConcurrentHashMap<Int, List<Hyperlink>>()
 
     private var inputStream: PFDSeekableInputStream? = null
     private var pfdContainer: ParcelFileDescriptor? = null
@@ -159,7 +161,7 @@ public class PdfDecoder(
                 val cropWidth = maxOf(targetWidth, scaledWidth)
                 val cropHeight = maxOf(targetHeight, scaledHeight)
                 Logger.d("decode.thumb", "$path, large.width-height:$cropWidth-$cropHeight")
-                val cropBitmap = BitmapPool.acquire(cropWidth, cropHeight)
+                val cropBitmap = BitmapPool.getInstance().acquire(cropWidth, cropHeight)
                 val cropDev = AndroidDrawDevice(cropBitmap, 0, 0, 0, 0, cropWidth, cropHeight)
                 val cropCtm = Matrix()
                 cropCtm.scale(scale, scale)
@@ -179,7 +181,7 @@ public class PdfDecoder(
                 val cropHeight = maxOf(targetHeight, scaledHeight)
 
                 Logger.d("decode.thumb", "$path, wide.width-height:$cropWidth-$cropHeight")
-                val cropBitmap = BitmapPool.acquire(cropWidth, cropHeight)
+                val cropBitmap = BitmapPool.getInstance().acquire(cropWidth, cropHeight)
                 val cropDev = AndroidDrawDevice(cropBitmap, 0, 0, 0, 0, cropWidth, cropHeight)
                 val cropCtm = Matrix()
                 cropCtm.scale(scale, scale)
@@ -203,7 +205,7 @@ public class PdfDecoder(
                 val cropHeight = maxOf(targetHeight, scaledHeight)
 
                 Logger.d("decode.thumb", "$path, width-height:$cropWidth-$cropHeight")
-                val cropBitmap = BitmapPool.acquire(cropWidth, cropHeight)
+                val cropBitmap = BitmapPool.getInstance().acquire(cropWidth, cropHeight)
                 val cropDev = AndroidDrawDevice(cropBitmap, 0, 0, 0, 0, cropWidth, cropHeight)
                 val cropCtm = Matrix()
                 cropCtm.scale(scale, scale)
@@ -479,7 +481,7 @@ public class PdfDecoder(
             val bitmap = renderCoverPage(path, page)
             CustomImageFetcher.cacheBitmap(bitmap, path)
             if (bitmap != null) {
-                BitmapPool.release(bitmap)
+                BitmapPool.getInstance().release(bitmap)
             }
         } catch (e: Exception) {
             Logger.d("缓存封面失败", "${e.message}")
@@ -589,7 +591,7 @@ public class PdfDecoder(
 
         // 关闭文档时同步清理全局缓存与位图池，先清 ImageCache 再清 BitmapPool。
         ImageCache.clear()
-        BitmapPool.clear()
+        BitmapPool.getInstance().clear()
     }
 
     private fun prepareSizes(): List<Size> {
@@ -664,16 +666,9 @@ public class PdfDecoder(
      * @return 链接列表
      */
     public override fun getPageLinks(pageIndex: Int): List<Hyperlink> {
-        // 先检查缓存
-        if (linksCache.containsKey(pageIndex)) {
-            return linksCache[pageIndex]!!
-        }
-
-        if (document == null || (!isAuthenticated && needsPassword)) {
-            return emptyList()
-        }
-
-        return decodePageLinks(pageIndex)
+        // 只读缓存，不在主线程触碰 MuPDF document/page；
+        // 链接由解码线程在渲染缩略图时通过 parseLinksIfNeeded() 解析并写入缓存。
+        return linksCache[pageIndex] ?: emptyList()
     }
 
     private fun decodePageLinks(pageIndex: Int): List<Hyperlink> {
@@ -771,11 +766,13 @@ public class PdfDecoder(
     }
 
     private fun emptyBitmap(width: Int, height: Int): Bitmap {
-        return Bitmap.createBitmap(
+        val bitmap = Bitmap.createBitmap(
             width.coerceAtLeast(1),
             height.coerceAtLeast(1),
             Bitmap.Config.RGB_565
         )
+        bitmap.eraseColor(Color.WHITE)
+        return bitmap
     }
 
     public override fun renderPage(
@@ -789,6 +786,7 @@ public class PdfDecoder(
             return emptyBitmap(outWidth, outHeight)
         }
 
+        var acquiredBitmap: Bitmap? = null
         try {
             val index = aPage.index
             if (aPage.cropBounds != null && crop) {
@@ -806,6 +804,7 @@ public class PdfDecoder(
                 val bitmapWidth = round(scale * cropWidth).toInt().coerceAtLeast(1)
                 val bitmapHeight = round(scale * cropHeight).toInt().coerceAtLeast(1)
                 val bitmap = acquireReusableBitmap(bitmapWidth, bitmapHeight)
+                acquiredBitmap = bitmap
 
                 decode(
                     index, scale, bitmap, 0, 0, true,
@@ -829,6 +828,7 @@ public class PdfDecoder(
                 val scale = minOf(scaleX, scaleY)
                 val height = scale * aPage.getHeight(crop)
                 val bitmap = acquireReusableBitmap(outWidth, height.toInt())
+                acquiredBitmap = bitmap
 
                 decode(index, scale, bitmap, patchX, patchY, true)
                 Logger.d("PdfDecoder.renderPage", "page=$index, cos:${System.currentTimeMillis() - start}, 目标尺寸=$outWidth-$outHeight, patch:$patchX-$patchY, bounds=$cropBounds")
@@ -870,14 +870,22 @@ public class PdfDecoder(
 
                     // 真正对图片进行切边处理
                     val croppedBitmap = cropImageBitmap(index, bitmap, cropBounds)
+                    if (croppedBitmap !== bitmap) {
+                        BitmapPool.getInstance().release(bitmap)
+                    }
                     return croppedBitmap
                 }
                 return bitmap
             }
         } catch (e: Exception) {
             Logger.d("PdfDecoder.renderPage error", "$e")
-            // 返回一个空的位图，避免崩溃
-            return emptyBitmap(outWidth, outHeight)
+            acquiredBitmap?.let {
+                try {
+                    BitmapPool.getInstance().release(it)
+                } catch (_: Exception) {
+                }
+            }
+            throw RuntimeException("renderPage failed, index:${aPage.index}", e)
         }
     }
 
@@ -945,21 +953,22 @@ public class PdfDecoder(
             return emptyBitmap(outWidth, outHeight)
         }
 
+        // 与 Page 的整数纹理边界一致：相邻 tile 的补丁原点首尾相接，不重叠
+        val patchX = round(region.left).toInt()
+        val patchY = round(region.top).toInt()
+        val start = System.currentTimeMillis()
+        val bitmap = acquireReusableBitmap(outWidth, outHeight)
         try {
-            // 与 Page 的整数纹理边界一致：相邻 tile 的补丁原点首尾相接，不重叠
-            val patchX = round(region.left).toInt()
-            val patchY = round(region.top).toInt()
-
-            val start = System.currentTimeMillis()
-            val bitmap = acquireReusableBitmap(outWidth, outHeight)
             decode(index, scale, bitmap, patchX, patchY, false)
             Logger.d("PdfDecoder.renderPageRegion", "index:$index, cos:${System.currentTimeMillis() - start}, scale:$scale, w-h:$outWidth-$outHeight, offset:$patchX-$patchY, bounds:$region")
-
             return bitmap
         } catch (e: Exception) {
             Logger.d("PdfDecoder.renderPageRegion error", "$e")
-            // 返回一个空的位图，避免崩溃
-            return emptyBitmap(outWidth, outHeight)
+            try {
+                BitmapPool.getInstance().release(bitmap)
+            } catch (_: Exception) {
+            }
+            throw RuntimeException("renderPageRegion failed, index:$index", e)
         }
     }
 
@@ -968,7 +977,7 @@ public class PdfDecoder(
         totalScale: Float
     ): Bitmap {
         // 1. 从对象池获取 Bitmap 并清空
-        val bitmap: Bitmap = BitmapPool.acquire(task.width, task.height)
+        val bitmap: Bitmap = BitmapPool.getInstance().acquire(task.width, task.height)
         //bitmap.eraseColor(android.graphics.Color.WHITE)
 
         decode(
@@ -1129,7 +1138,7 @@ public class PdfDecoder(
      */
     private fun acquireReusableBitmap(width: Int, height: Int): Bitmap {
         // 优先从BitmapPool获取，这样可以复用已回收的bitmap
-        return BitmapPool.acquire(width, height)
+        return BitmapPool.getInstance().acquire(width, height)
     }
 
     // ========== 切边相关方法 ==========

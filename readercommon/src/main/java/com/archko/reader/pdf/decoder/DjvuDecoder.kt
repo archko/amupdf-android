@@ -3,6 +3,7 @@ import com.archko.reader.pdf.util.Logger
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
@@ -11,7 +12,7 @@ import cn.archko.pdf.core.entity.CropMode
 import cn.archko.pdf.core.entity.ReflowBean
 import com.archko.reader.image.DjvuLoader
 import com.archko.reader.pdf.cache.APageSizeLoader
-import com.archko.reader.pdf.cache.BitmapPool
+import cn.archko.pdf.core.cache.BitmapPool
 import com.archko.reader.pdf.cache.CustomImageFetcher
 import com.archko.reader.pdf.cache.ImageCache
 import com.archko.reader.pdf.component.DecodeTask
@@ -50,7 +51,7 @@ private fun decodeDjvuRegionToBitmap(
     val outWidth = (clippedWidth * scale).toInt().coerceAtLeast(1)
     val outHeight = (clippedHeight * scale).toInt().coerceAtLeast(1)
 
-    val bitmap = BitmapPool.acquire(outWidth, outHeight)
+    val bitmap = BitmapPool.getInstance().acquire(outWidth, outHeight)
     val success = loader.decodeRegionToBitmap(
         pageIndex,
         patchX,
@@ -61,7 +62,7 @@ private fun decodeDjvuRegionToBitmap(
         bitmap
     )
     if (!success) {
-        BitmapPool.release(bitmap)
+        BitmapPool.getInstance().release(bitmap)
         return null
     }
     return bitmap
@@ -244,7 +245,7 @@ public class DjvuDecoder(
         try {
             val bitmap = renderCoverPage(djvuLoader!!, 160, 200)
             CustomImageFetcher.cacheBitmap(bitmap, path)
-            bitmap?.let { BitmapPool.release(it) }
+            bitmap?.let { BitmapPool.getInstance().release(it) }
         } catch (e: Exception) {
             Logger.d("缓存封面失败", "${e.message}")
         }
@@ -315,7 +316,7 @@ public class DjvuDecoder(
 
         // 关闭文档时同步清理全局缓存与位图池，先清 ImageCache 再清 BitmapPool。
         ImageCache.clear()
-        BitmapPool.clear()
+        BitmapPool.getInstance().clear()
     }
 
     private fun prepareSizes(): List<Size> {
@@ -446,11 +447,13 @@ public class DjvuDecoder(
     }
 
     private fun emptyBitmap(width: Int, height: Int): Bitmap {
-        return Bitmap.createBitmap(
+        val bitmap = Bitmap.createBitmap(
             width.coerceAtLeast(1),
             height.coerceAtLeast(1),
             Bitmap.Config.RGB_565
         )
+        bitmap.eraseColor(Color.WHITE)
+        return bitmap
     }
 
     public override fun renderPageRegion(
@@ -525,7 +528,7 @@ public class DjvuDecoder(
                 originalSize.height
             ) ?: return emptyBitmap(outWidth, outHeight)
 
-            val output = BitmapPool.acquire(
+            val output = BitmapPool.getInstance().acquire(
                 outWidth.coerceAtLeast(1),
                 outHeight.coerceAtLeast(1),
                 decoded.config ?: Bitmap.Config.ARGB_8888
@@ -540,7 +543,7 @@ public class DjvuDecoder(
                 maxOf(dstTop + decoded.height, outHeight.toFloat())
             )
             canvas.drawBitmap(decoded, null, dst, regionPaint)
-            BitmapPool.release(decoded)
+            BitmapPool.getInstance().release(decoded)
             output
         } catch (e: Exception) {
             Logger.d("DjvuDecoder.renderPageRegion error", "${documentInfo.path ?: documentInfo.uri ?: ""}, $e")
@@ -701,7 +704,7 @@ public class DjvuDecoder(
 
                     // 真正对图片进行切边处理
                     val croppedBitmap = cropImageBitmap(index, imageBitmap, cropBounds)
-                    BitmapPool.release(bitmap)
+                    BitmapPool.getInstance().release(bitmap)
                     return croppedBitmap
                 }
 

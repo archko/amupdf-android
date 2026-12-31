@@ -1,6 +1,7 @@
 package cn.archko.pdf.core.cache;
 
 import android.graphics.Bitmap;
+import android.graphics.Color;
 
 import androidx.annotation.NonNull;
 
@@ -136,7 +137,10 @@ public class BitmapPool {
             } catch (OutOfMemoryError | IllegalArgumentException retryError) {
                 // 内存仍然不足时，降级为 RGB_565（更省内存）
                 try {
-                    return Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565);
+                    Bitmap fallback = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565);
+                    // RGB_565 没有 alpha，未绘制区域默认是黑色，需涂白避免页面发黑
+                    fallback.eraseColor(Color.WHITE);
+                    return fallback;
                 } catch (OutOfMemoryError | IllegalArgumentException ex) {
                     throw new RuntimeException(
                             "create bitmap failed, width:" + width + ", height:" + height,

@@ -3,6 +3,7 @@ package com.archko.reader.pdf.component
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import cn.archko.pdf.core.cache.BitmapPool
 import cn.archko.pdf.core.entity.APage
 import cn.archko.pdf.core.entity.CropMode
 import com.archko.reader.pdf.cache.BitmapState
@@ -742,7 +743,7 @@ public class Page internal constructor(
         val cached = ImageCache.acquirePage(key)
 
         if (cached != null) {
-            if (!isCropPending) {
+            if (!cached.isRecycled() && !isCropPending) {
                 thumbBitmap = cached
                 thumbKey = key
                 return
@@ -759,6 +760,7 @@ public class Page internal constructor(
 
         thumbKey = key
         thumbLoading.set(true)
+        val cacheGeneration = ImageCache.pageGeneration()
 
         val task = DecodeTask(
             type = TaskType.PAGE,
@@ -777,6 +779,7 @@ public class Page internal constructor(
                     error: Throwable?
                 ) {
                     if (bitmap == null || pageViewState.isShutdown()) {
+                        recycleStaleBitmap(bitmap)
                         thumbLoading.set(false)
                         if (!pageViewState.isShutdown()) {
                             pageViewState.scheduleDecodeRetry(DECODE_RETRY_DELAY_MS)
@@ -785,10 +788,17 @@ public class Page internal constructor(
                     }
 
                     // 入缓存时已经持有引用，避免 put 与 acquire 之间被其他线程 clear/evict
-                    val newState = ImageCache.putPageAcquired(key, bitmap)
+                    val newState = ImageCache.putPageAcquired(key, bitmap, cacheGeneration)
+                    if (newState == null) {
+                        thumbLoading.set(false)
+                        if (!pageViewState.isShutdown()) {
+                            pageViewState.scheduleDecodeRetry(DECODE_RETRY_DELAY_MS)
+                        }
+                        return
+                    }
                     val acquired = !newState.isRecycled()
 
-                    pageViewState.postToMain {
+                    val posted = pageViewState.postToMain {
                         thumbLoading.set(false)
 
                         if (acquired &&
@@ -805,7 +815,9 @@ public class Page internal constructor(
                             pageViewState.scheduleDecodeRetry(DECODE_RETRY_DELAY_MS)
                         }
 
-                        loadLinks()
+                        if (!pageViewState.isShutdown()) {
+                            loadLinks()
+                        }
 
                         if (!pageViewState.isShutdown() &&
                             thumbKey == key &&
@@ -817,6 +829,9 @@ public class Page internal constructor(
                                 fromThumbnail = true
                             )
                         }
+                    }
+                    if (!posted && acquired) {
+                        ImageCache.releasePage(newState)
                     }
                 }
 
@@ -911,6 +926,7 @@ public class Page internal constructor(
         // 老任务即使已经在 MuPDF 里执行，
         // 回来之后也不能写回这个 node。
         val generation = node.requestGeneration.incrementAndGet()
+        val cacheGeneration = ImageCache.nodeGeneration()
 
         node.retryAfter = 0L
 
@@ -962,6 +978,7 @@ public class Page internal constructor(
                     error: Throwable?
                 ) {
                     if (!isCurrentRequest()) {
+                        recycleStaleBitmap(bitmap)
                         return
                     }
 
@@ -969,9 +986,12 @@ public class Page internal constructor(
                     // 解码失败
                     // -------------------------------------------------
                     if (bitmap == null || error != null) {
+                        recycleStaleBitmap(bitmap)
                         node.retryAfter = System.currentTimeMillis() + DECODE_RETRY_DELAY_MS
                         node.decodeStatus.set(DecodeStatus.FAILED)
-                        pageViewState.scheduleDecodeRetry(DECODE_RETRY_DELAY_MS)
+                        if (!pageViewState.isShutdown()) {
+                            pageViewState.scheduleDecodeRetry(DECODE_RETRY_DELAY_MS)
+                        }
                         return
                     }
 
@@ -985,10 +1005,22 @@ public class Page internal constructor(
                     node.decodeStatus.set(DecodeStatus.DECODED)
 
                     // put 时即持有一个引用：避免刚入缓存、尚未发布时被 clear 立即回收
-                    val newState = ImageCache.putNodeAcquired(node.cacheKey, bitmap)
+                    val newState = ImageCache.putNodeAcquired(
+                        node.cacheKey,
+                        bitmap,
+                        cacheGeneration
+                    )
+                    if (newState == null) {
+                        node.retryAfter = System.currentTimeMillis() + DECODE_RETRY_DELAY_MS
+                        node.decodeStatus.set(DecodeStatus.FAILED)
+                        if (!pageViewState.isShutdown()) {
+                            pageViewState.scheduleDecodeRetry(DECODE_RETRY_DELAY_MS)
+                        }
+                        return
+                    }
                     val acquired = !newState.isRecycled()
 
-                    pageViewState.postToMain {
+                    val posted = pageViewState.postToMain {
                         // ---------------------------------------------
                         // 老任务已经失效
                         // ---------------------------------------------
@@ -1035,6 +1067,9 @@ public class Page internal constructor(
                         ) {
                             releaseFallbackTiles()
                         }
+                    }
+                    if (!posted && acquired) {
+                        ImageCache.releaseNode(newState)
                     }
                 }
 
@@ -1302,6 +1337,20 @@ public class Page internal constructor(
     // =========================================================
     // Recycle
     // =========================================================
+
+    private fun recycleStaleBitmap(bitmap: Bitmap?) {
+        if (bitmap == null || bitmap.isRecycled) {
+            return
+        }
+        try {
+            if (pageViewState.isShutdown()) {
+                bitmap.recycle()
+            } else {
+                BitmapPool.getInstance().release(bitmap)
+            }
+        } catch (_: Exception) {
+        }
+    }
 
     internal fun recycle() {
         clearVisibleTiles()

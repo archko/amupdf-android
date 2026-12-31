@@ -114,6 +114,7 @@ public class PageViewState(
     private val scanScratch = ArrayList<Page>(16)
     private val preloadScratch = ArrayList<Page>(16)
 
+    @Volatile
     private var isShutdown = false
     private var lastInteractionAt: Long = 0L
 
@@ -150,17 +151,23 @@ public class PageViewState(
     internal val mainScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val mainPostQueue = ConcurrentLinkedQueue<() -> Unit>()
     private val mainPostScheduled = AtomicBoolean(false)
+    private val mainPostLock = Any()
 
     /**
      * 解码回调把发布操作投递到主线程：多个 tile 连续完成时合并到一次主线程调度里，
      * 避免每个 tile 都新建一个协程并单独通知 Compose。
+     *
+     * 返回 false 表示视图已关闭，block 不会执行，调用方需要自行释放持有的 BitmapState。
      */
-    internal fun postToMain(block: () -> Unit) {
-        if (isShutdown) {
-            return
+    internal fun postToMain(block: () -> Unit): Boolean {
+        synchronized(mainPostLock) {
+            if (isShutdown) {
+                return false
+            }
+            mainPostQueue.add(block)
         }
-        mainPostQueue.add(block)
         scheduleMainPostDrain()
+        return true
     }
 
     private fun scheduleMainPostDrain() {
@@ -171,9 +178,6 @@ public class PageViewState(
             try {
                 while (true) {
                     val action = mainPostQueue.poll() ?: break
-                    if (isShutdown) {
-                        break
-                    }
                     action()
                 }
                 if (!isShutdown) {
@@ -184,6 +188,22 @@ public class PageViewState(
                 if (!isShutdown && mainPostQueue.isNotEmpty()) {
                     scheduleMainPostDrain()
                 }
+            }
+        }
+    }
+
+    private fun drainMainPostQueueOnShutdown() {
+        val pending = ArrayList<() -> Unit>()
+        synchronized(mainPostLock) {
+            while (true) {
+                val action = mainPostQueue.poll() ?: break
+                pending.add(action)
+            }
+        }
+        pending.forEach { action ->
+            try {
+                action()
+            } catch (_: Exception) {
             }
         }
     }
@@ -265,11 +285,13 @@ public class PageViewState(
 
                 override fun onFinish(pageNumber: Int) {
                     postToMain {
-                        onCropProbeFinished(
-                            page,
-                            success = page.aPage.autoCropBounds != null,
-                            fromThumbnail = false
-                        )
+                        if (!isShutdown) {
+                            onCropProbeFinished(
+                                page,
+                                success = page.aPage.autoCropBounds != null,
+                                fromThumbnail = false
+                            )
+                        }
                     }
                 }
             })
@@ -551,13 +573,13 @@ public class PageViewState(
         }
         isShutdown = true
         lastScannedVisible = null
-        mainPostQueue.clear()
-        mainScope.cancel()
         pendingCropPages.clear()
         decodeService?.shutdown()
         pages.forEach { it.recycle() }
         pages = emptyList()
         pageToRender = emptyList()
+        drainMainPostQueueOnShutdown()
+        mainScope.cancel()
         // 多视图共享同一个 decoder（例如连续滚动与单页模式切换）时，
         // 只能由最外层持有者关闭 decoder，否则会关闭其他视图仍在使用的文档。
         if (closeDecoderOnShutdown) {

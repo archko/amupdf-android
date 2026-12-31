@@ -3,6 +3,7 @@ import com.archko.reader.pdf.util.Logger
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
@@ -170,11 +171,13 @@ public class TiffDecoder(
     }
 
     private fun emptyBitmap(width: Int, height: Int): Bitmap {
-        return Bitmap.createBitmap(
+        val bitmap = Bitmap.createBitmap(
             width.coerceAtLeast(1),
             height.coerceAtLeast(1),
             Bitmap.Config.RGB_565
         )
+        bitmap.eraseColor(Color.WHITE)
+        return bitmap
     }
 
     private fun decodeRegionToImageBitmap(

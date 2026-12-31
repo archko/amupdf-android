@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
@@ -12,7 +13,7 @@ import android.os.ParcelFileDescriptor
 import cn.archko.pdf.core.entity.APage
 import cn.archko.pdf.core.entity.CropMode
 import cn.archko.pdf.core.entity.ReflowBean
-import com.archko.reader.pdf.cache.BitmapPool
+import cn.archko.pdf.core.cache.BitmapPool
 import com.archko.reader.pdf.cache.CustomImageFetcher
 import com.archko.reader.pdf.cache.ImageCache
 import com.archko.reader.pdf.component.DecodeTask
@@ -242,11 +243,13 @@ public class ImagesDecoder(
     }
 
     private fun emptyBitmap(width: Int, height: Int): Bitmap {
-        return Bitmap.createBitmap(
+        val bitmap = Bitmap.createBitmap(
             width.coerceAtLeast(1),
             height.coerceAtLeast(1),
             Bitmap.Config.RGB_565
         )
+        bitmap.eraseColor(Color.WHITE)
+        return bitmap
     }
 
     public override fun renderPageRegion(
@@ -343,7 +346,7 @@ public class ImagesDecoder(
             }
         } catch (e: Exception) {
             Logger.d("renderPageRegion error for index $index", "$e")
-            emptyBitmap(outWidth, outHeight)
+            throw RuntimeException("renderPageRegion failed, index:$index", e)
         }
     }
 
@@ -508,7 +511,7 @@ public class ImagesDecoder(
 
         // 关闭文档时同步清理全局缓存与位图池，先清 ImageCache 再清 BitmapPool。
         ImageCache.clear()
-        BitmapPool.clear()
+        BitmapPool.getInstance().clear()
     }
 
     override fun getStructuredText(index: Int): Any? {

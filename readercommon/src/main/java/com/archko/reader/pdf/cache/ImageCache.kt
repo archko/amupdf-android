@@ -30,6 +30,7 @@ class BitmapState(
 
     fun acquire(): Boolean {
         while (true) {
+            if (orphaned.get()) return false
             val current = state.get()
             if (current < 0) return false
             if (state.compareAndSet(current, current + 1)) return true
@@ -85,6 +86,7 @@ private class InnerImageCache(
     private val lruQueue = ConcurrentLinkedQueue<PendingEntry>()
     private val candidateQueue = ConcurrentLinkedQueue<PendingEntry>()
     private val evictionScheduled = AtomicBoolean(false)
+    private val clearGeneration = AtomicLong(0L)
 
     private val evictionExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "ImageCache-eviction").apply { isDaemon = true }
@@ -108,10 +110,16 @@ private class InnerImageCache(
         requestEviction()
     }
 
+    fun currentGeneration(): Long = clearGeneration.get()
+
     fun acquire(key: String): BitmapState? {
         cache[key]?.let { state ->
             if (state.acquire()) {
                 return state
+            }
+            cache.remove(key, state)
+            if (state.isOrphaned() && state.markRecycled()) {
+                recycleDetachedBitmap(state.bitmap)
             }
         }
 
@@ -119,7 +127,11 @@ private class InnerImageCache(
             candidateMemoryBytes.addAndGet(-entry.state.byteSize)
             val expired = System.currentTimeMillis() - entry.timestamp >= CANDIDATE_TIMEOUT
             if (!expired && entry.state.acquire()) {
-                cache[key] = entry.state
+                val replaced = cache.put(key, entry.state)
+                if (replaced != null && replaced !== entry.state) {
+                    currentMemoryBytes.addAndGet(-replaced.byteSize)
+                    recycleOrOrphan(replaced)
+                }
                 currentMemoryBytes.addAndGet(entry.state.byteSize)
                 enqueueLru(key, entry.state)
                 return entry.state
@@ -138,7 +150,7 @@ private class InnerImageCache(
     }
 
     fun put(key: String, bitmap: Bitmap): BitmapState {
-        return putInternal(key, bitmap, acquireState = false)
+        return putInternal(key, bitmap, acquireState = false)!!
     }
 
     /**
@@ -146,25 +158,49 @@ private class InnerImageCache(
      * 立即回收，导致调用方拿到一个已经失效的 BitmapState。
      */
     fun putAcquired(key: String, bitmap: Bitmap): BitmapState {
-        return putInternal(key, bitmap, acquireState = true)
+        return putInternal(key, bitmap, acquireState = true)!!
     }
 
-    private fun putInternal(key: String, bitmap: Bitmap, acquireState: Boolean): BitmapState {
+    fun putAcquired(key: String, bitmap: Bitmap, expectedGeneration: Long): BitmapState? {
+        return putInternal(key, bitmap, acquireState = true, expectedGeneration = expectedGeneration)
+    }
+
+    private fun putInternal(
+        key: String,
+        bitmap: Bitmap,
+        acquireState: Boolean,
+        expectedGeneration: Long? = null
+    ): BitmapState? {
         val imageSize = calculateImageSize(bitmap)
         val state = BitmapState(bitmap, key, imageSize)
         if (acquireState) {
             state.acquire()
         }
 
-        val oldState = cache.put(key, state)
-        if (oldState != null) {
-            currentMemoryBytes.addAndGet(-oldState.byteSize)
-            candidateQueue.add(PendingEntry(key, oldState))
+        var inserted = false
+        synchronized(evictionLock) {
+            if (expectedGeneration == null || expectedGeneration == clearGeneration.get()) {
+                candidatePool.remove(key)?.let { entry ->
+                    candidateMemoryBytes.addAndGet(-entry.state.byteSize)
+                    recycleOrOrphan(entry.state)
+                }
+                val oldState = cache.put(key, state)
+                if (oldState != null) {
+                    currentMemoryBytes.addAndGet(-oldState.byteSize)
+                    candidateQueue.add(PendingEntry(key, oldState))
+                }
+                currentMemoryBytes.addAndGet(imageSize)
+                lruQueue.add(PendingEntry(key, state))
+                inserted = true
+            }
         }
-        currentMemoryBytes.addAndGet(imageSize)
 
-        enqueueLru(key, state)
+        if (!inserted) {
+            recycleDetachedBitmap(bitmap)
+            return null
+        }
 
+        requestEviction()
         return state
     }
 
@@ -180,6 +216,7 @@ private class InnerImageCache(
             synchronized(evictionLock) {
                 drainQueuesLocked()
                 trimToSize()
+                cleanCandidatePool()
             }
         }
     }
@@ -218,24 +255,23 @@ private class InnerImageCache(
         }
     }
 
-    private fun addToCandidatePool(key: String, state: BitmapState) {
-        synchronized(evictionLock) {
-            addToCandidatePoolLocked(key, state)
-        }
-    }
-
     private fun addToCandidatePoolLocked(key: String, state: BitmapState) {
         val entry = CandidateEntry(state)
-        candidatePool[key] = entry
+        val previous = candidatePool.put(key, entry)
+        if (previous != null) {
+            candidateMemoryBytes.addAndGet(-previous.state.byteSize)
+            recycleOrOrphan(previous.state)
+        }
         candidateMemoryBytes.addAndGet(state.byteSize)
 
-        while (candidateMemoryBytes.get() > maxCandidateMemoryBytes) {
+        var attempts = candidatePool.size * 2 + 4
+        while (candidateMemoryBytes.get() > maxCandidateMemoryBytes && attempts-- > 0) {
             val iterator = candidatePool.entries.iterator()
             if (!iterator.hasNext()) break
-            val entry = iterator.next()
-            if (candidatePool.remove(entry.key, entry.value)) {
-                candidateMemoryBytes.addAndGet(-entry.value.state.byteSize)
-                recycleOrOrphan(entry.value.state)
+            val oldest = iterator.next()
+            if (candidatePool.remove(oldest.key, oldest.value)) {
+                candidateMemoryBytes.addAndGet(-oldest.value.state.byteSize)
+                recycleOrOrphan(oldest.value.state)
             }
         }
     }
@@ -243,7 +279,11 @@ private class InnerImageCache(
     fun remove(key: String) {
         cache.remove(key)?.let { state ->
             currentMemoryBytes.addAndGet(-state.byteSize)
-            addToCandidatePool(key, state)
+            recycleOrOrphan(state)
+        }
+        candidatePool.remove(key)?.let { entry ->
+            candidateMemoryBytes.addAndGet(-entry.state.byteSize)
+            recycleOrOrphan(entry.state)
         }
         synchronized(evictionLock) {
             lruList.remove(key)
@@ -257,6 +297,7 @@ private class InnerImageCache(
 
     fun clear() {
         synchronized(evictionLock) {
+            clearGeneration.incrementAndGet()
             cache.values.forEach { recycleOrOrphan(it) }
             cache.clear()
             currentMemoryBytes.set(0)
@@ -279,6 +320,7 @@ private class InnerImageCache(
 
             lruList.clear()
         }
+        BitmapPool.getInstance().clear()
     }
 
     private fun recycleOrOrphan(state: BitmapState) {
@@ -302,10 +344,9 @@ private class InnerImageCache(
             val entry = iterator.next()
             val candidate = entry.value
             if (now - candidate.timestamp > CANDIDATE_TIMEOUT) {
-                if (candidate.state.markRecycled()) {
-                    recycleBitmap(candidate.state.bitmap)
+                if (candidatePool.remove(entry.key, candidate)) {
                     candidateMemoryBytes.addAndGet(-candidate.state.byteSize)
-                    iterator.remove()
+                    recycleOrOrphan(candidate.state)
                 }
             }
         }
@@ -350,10 +391,15 @@ object ImageCache {
         pageCache.setMaxMemory(maxMemoryBytes / 4)
     }
 
+    fun nodeGeneration(): Long = nodeCache.currentGeneration()
+    fun pageGeneration(): Long = pageCache.currentGeneration()
+
     fun acquireNode(key: String): BitmapState? = nodeCache.acquire(key)
     fun releaseNode(state: BitmapState): Unit = nodeCache.release(state)
     fun putNode(key: String, bitmap: Bitmap): BitmapState = nodeCache.put(key, bitmap)
     fun putNodeAcquired(key: String, bitmap: Bitmap): BitmapState = nodeCache.putAcquired(key, bitmap)
+    fun putNodeAcquired(key: String, bitmap: Bitmap, generation: Long): BitmapState? =
+        nodeCache.putAcquired(key, bitmap, generation)
     fun removeNode(key: String): Unit = nodeCache.remove(key)
     fun hasNode(key: String): Boolean = nodeCache.hasNode(key)
     fun clearNodes(): Unit = nodeCache.clear()
@@ -362,6 +408,8 @@ object ImageCache {
     fun releasePage(state: BitmapState): Unit = pageCache.release(state)
     fun putPage(key: String, bitmap: Bitmap): BitmapState = pageCache.put(key, bitmap)
     fun putPageAcquired(key: String, bitmap: Bitmap): BitmapState = pageCache.putAcquired(key, bitmap)
+    fun putPageAcquired(key: String, bitmap: Bitmap, generation: Long): BitmapState? =
+        pageCache.putAcquired(key, bitmap, generation)
     fun removePage(key: String): Unit = pageCache.remove(key)
     fun hasPage(key: String): Boolean = pageCache.hasNode(key)
     fun clearPages(): Unit = pageCache.clear()
