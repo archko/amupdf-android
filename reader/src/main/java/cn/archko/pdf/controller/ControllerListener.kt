@@ -1,7 +1,7 @@
 package cn.archko.pdf.controller
 
 import android.view.MotionEvent
-import org.vudroid.core.codec.OutlineLink
+import com.archko.reader.pdf.entity.OutlineLink
 
 /**
  * @author: archko 2024/8/15 :12:43

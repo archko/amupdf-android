@@ -53,10 +53,16 @@ class AEpubViewController(
         val style = FontCSSGenerator.getReflowStyle()
         val progress = documentView.getReadingProgress()
         instance.diskIO().execute {
-            val ok = decodeService?.relayout(style) ?: false
+            val receiver = decodeService?.document as? cn.archko.pdf.core.entity.ReflowStyleReceiver
+            val result = try {
+                receiver?.applyReflowStyle(style)
+            } catch (e: Exception) {
+                Logcat.e("AEpubViewController", "relayout failed: ${e.message}")
+                null
+            }
             instance.mainThread().execute {
-                if (ok) {
-                    applyRelayoutResult(progress)
+                if (result != null) {
+                    applyRelayoutResult(progress, result)
                 } else {
                     Logcat.e("AEpubViewController", "relayout failed")
                 }
@@ -71,17 +77,20 @@ class AEpubViewController(
         }
     }
 
-    private fun applyRelayoutResult(progress: Float) {
-        val list = decodeService?.pageSizeBean?.List ?: return
+    private fun applyRelayoutResult(
+        progress: Float,
+        result: cn.archko.pdf.core.entity.ReflowStyleResult
+    ) {
+        val list = result.pages
         if (list.isEmpty()) {
             return
         }
         mPageSizes = list
-        val count = list.size
+        val count = result.pageCount
         val pos = (progress * count).toInt().coerceIn(0, count - 1)
         docViewModel.setPageCount(count)
         docViewModel.setCurrentPage(pos)
-        documentView.reloadPages(progress)
+        documentView.reloadPages(list, progress)
         pageController?.update(count, pos)
     }
 }

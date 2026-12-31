@@ -2,7 +2,7 @@ package cn.archko.pdf.core
 
 import android.app.ActivityManager
 import android.app.Application
-import cn.archko.pdf.core.cache.BitmapCache
+import com.archko.reader.pdf.cache.ImageCache
 import cn.archko.pdf.core.common.CrashHandler
 import cn.archko.pdf.core.common.Graph
 import com.tencent.bugly.crashreport.CrashReport
@@ -56,7 +56,7 @@ open class App : Application() {
                 freeMemory
             )
         )
-        BitmapCache.setMaxMemory(totalMemory * 1024 * 1024 * 4 / 5)
+        ImageCache.setMaxMemory((totalMemory * 1024 * 1024 * 4 / 5).toLong())
     }
 
     companion object {

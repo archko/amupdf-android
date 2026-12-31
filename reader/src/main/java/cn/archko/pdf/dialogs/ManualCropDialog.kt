@@ -17,19 +17,19 @@ import cn.archko.pdf.core.cache.BitmapPool
 import cn.archko.pdf.core.common.AppExecutors.Companion.instance
 import cn.archko.pdf.core.entity.APage
 import cn.archko.pdf.widgets.ManualCropOverlayView
-import org.vudroid.core.DecodeService
+import cn.archko.pdf.decode.DocDecodeService
 import kotlin.math.roundToInt
 
 class ManualCropDialog : DialogFragment() {
 
     private var page: APage? = null
-    private var decodeService: DecodeService? = null
+    private var decodeService: DocDecodeService? = null
     private var confirmListener: ((Rect) -> Unit)? = null
     private var parityListener: ((Rect) -> Unit)? = null
     private var previewBitmap: Bitmap? = null
     private var overlayView: ManualCropOverlayView? = null
 
-    fun withPage(page: APage?, decodeService: DecodeService?): ManualCropDialog {
+    fun withPage(page: APage?, decodeService: DocDecodeService?): ManualCropDialog {
         this.page = page
         this.decodeService = decodeService
         return this

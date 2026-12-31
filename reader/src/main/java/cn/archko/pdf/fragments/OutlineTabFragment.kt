@@ -17,7 +17,7 @@ import cn.archko.pdf.viewmodel.AIViewModel
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
-import org.vudroid.core.codec.OutlineLink
+import com.archko.reader.pdf.entity.OutlineLink
 
 /**
  * 大纲Tab容器Fragment - 包含大纲、批注、书签等多个tab

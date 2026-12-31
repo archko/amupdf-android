@@ -7,7 +7,7 @@ import androidx.viewpager2.adapter.FragmentStateAdapter
 import cn.archko.pdf.core.common.AnnotationManager
 import cn.archko.pdf.viewmodel.AIViewModel
 import cn.archko.pdf.viewmodel.BookmarkViewModel
-import org.vudroid.core.codec.OutlineLink
+import com.archko.reader.pdf.entity.OutlineLink
 import java.lang.ref.WeakReference
 
 /**

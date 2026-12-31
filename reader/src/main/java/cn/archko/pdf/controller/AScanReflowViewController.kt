@@ -23,7 +23,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.recyclerview.awidget.ARecyclerView
 import androidx.recyclerview.awidget.LinearLayoutManager
 import cn.archko.pdf.R
-import cn.archko.pdf.core.cache.BitmapCache
+import com.archko.reader.pdf.cache.ImageCache
 import cn.archko.pdf.core.cache.ReflowViewCache
 import cn.archko.pdf.core.common.APageSizeLoader
 import cn.archko.pdf.core.common.AppExecutors.Companion.instance
@@ -45,10 +45,11 @@ import cn.archko.pdf.widgets.PdfRecyclerView
 import com.google.android.material.slider.Slider
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
-import org.vudroid.core.DecodeService
-import org.vudroid.core.DecodeServiceBase
-import org.vudroid.core.codec.CodecDocument
-import org.vudroid.core.models.ZoomModel
+import cn.archko.pdf.decode.DocDecodeService.DecodeCallback
+import com.archko.reader.pdf.component.IntSize
+import com.archko.reader.pdf.decoder.DecoderFactory
+import com.archko.reader.pdf.decoder.internal.ImageDecoder
+import com.archko.reader.pdf.entity.PageSizeBean
 
 /**
  * 扫描版的重排,用k2pdfopt库
@@ -163,7 +164,7 @@ OutlineListener, AViewController {
     private var decodeService: DocDecodeService? = null
 
     protected var isDocLoaded: Boolean = false
-    private var document: CodecDocument? = null
+    private var document: ImageDecoder? = null
     private var widthHeightMap = HashMap<String, Int?>()
     private var filter: ColorFilter? = null
 
@@ -197,15 +198,12 @@ OutlineListener, AViewController {
         initView()
     }
 
-    private fun initView() {
-        val zoomModel = ZoomModel()
+    private var containerView: IView? = null
 
+    private fun initView() {
         docViewModel.bookProgress?.let { progress ->
-            zoomModel.zoom = progress.zoomLevel / 1000
             scrollOrientation = progress.scrollOrientation
         }
-
-        initDecodeService()
 
         val gestureDetector = GestureDetector(context, MySimpleOnGestureListener())
         mRecyclerView = PdfRecyclerView(context)
@@ -221,7 +219,7 @@ OutlineListener, AViewController {
                 return screenHeight
             }
         }
-        decodeService?.setContainerView(iView)
+        containerView = iView
 
         with(mRecyclerView) {
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -273,23 +271,36 @@ OutlineListener, AViewController {
 
     private fun loadDocument() {
         instance.diskIO().execute {
-            try {
-                document = decodeService!!.open(mPath, true)
-            } catch (_: Exception) {
+            val opened = try {
+                DecoderFactory.create(context, mPath)
+            } catch (e: Exception) {
+                Logcat.e(TAG, "open failed: ${e.message}")
+                null
             }
-            instance.mainThread().execute {
-                if (null == document) {
-                    Toast.makeText(
-                        context,
-                        "Open Failed",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    context.finish()
-                    return@execute
+            if (opened != null) {
+                val service = DocDecodeService(opened)
+                service.setContainerView(containerView)
+                try {
+                    service.open(mPath, true)
+                } catch (_: Exception) {
                 }
-                isDocLoaded = true
-                doLoadDoc(decodeService!!.pageSizeBean, document!!)
-                //documentView.showDocument(crop)
+                instance.mainThread().execute {
+                    decodeService = service
+                    document = opened
+                    isDocLoaded = true
+                    val bean = service.getPageSizeBean()
+                    if (bean == null) {
+                        Toast.makeText(context, "Open Failed", Toast.LENGTH_LONG).show()
+                        context.finish()
+                        return@execute
+                    }
+                    doLoadDoc(bean, opened)
+                }
+            } else {
+                instance.mainThread().execute {
+                    Toast.makeText(context, "Open Failed", Toast.LENGTH_LONG).show()
+                    context.finish()
+                }
             }
         }
     }
@@ -301,9 +312,10 @@ OutlineListener, AViewController {
         loadDocument()
     }
 
-    private fun doLoadDoc(pageSizeBean: APageSizeLoader.PageSizeBean, document: CodecDocument) {
-        Logcat.d(TAG, "doLoadDoc:${pageSizeBean.crop}, ${pageSizeBean.List!!.size}")
-        this.mPageSizes = pageSizeBean.List!!
+    private fun doLoadDoc(pageSizeBean: PageSizeBean, document: ImageDecoder) {
+        val pages = pageSizeBean.list ?: return
+        Logcat.d(TAG, "doLoadDoc:${pageSizeBean.crop}, ${pages.size}")
+        this.mPageSizes = pages
         if (null == mPageSizes) {
             return
         }
@@ -313,7 +325,7 @@ OutlineListener, AViewController {
         controllerListener?.doLoadedDoc(
             mPageSizes.size,
             docViewModel.getCurrentPage(),
-            document.loadOutline()
+            document.outlineItems?.map { com.archko.reader.pdf.entity.OutlineLink(it.title, it.page, it.level) }
         )
 
         initStyleControls()
@@ -348,21 +360,6 @@ OutlineListener, AViewController {
         mRecyclerView.adapter = pdfAdapter
 
         gotoPage(docViewModel.getCurrentPage())
-    }
-
-    private fun initDecodeService() {
-        if (decodeService == null) {
-            decodeService = createDecodeService()
-        }
-    }
-
-    private fun createDecodeService(): DocDecodeService {
-        val codecContext = DecodeServiceBase.openContext(mPath)
-        if (null == codecContext) {
-            Toast.makeText(context, "open file error", Toast.LENGTH_SHORT).show()
-            context.finish()
-        }
-        return DocDecodeService(codecContext)
     }
 
     override fun getDocumentView(): View {
@@ -413,8 +410,9 @@ OutlineListener, AViewController {
         }
 
         override fun getCurrentBitmap(): Bitmap? {
-            val bitmap = BitmapCache.getInstance()
-                .getBitmap(generateCacheKey(getCurrentPos(), viewWidth, viewHeight, crop, RENDER_SCALE))
+            val bitmap = ImageCache.getBitmap(
+                generateCacheKey(getCurrentPos(), viewWidth, viewHeight, crop, RENDER_SCALE)
+            )
             return bitmap
         }
 
@@ -761,7 +759,7 @@ OutlineListener, AViewController {
             }
             setItemHeight(height ?: viewHeight)
 
-            val callback = object : DecodeService.DecodeCallback {
+            val callback = object : DecodeCallback {
                 override fun decodeComplete(bitmap: Bitmap?, param: Boolean, args: Any?) {
                     instance.mainThread().execute {
                         updateImage(args, reflowViewCache, index, seq)

@@ -59,7 +59,7 @@ dependencies {
     //    exclude group: "androidx.activity"
     //    exclude group: "androidx.fragment"
     //}
-    api(project(":vudroid"))
+    api(project(":readercommon"))
     api(project(":pdf-recyclerview"))
     api(libs.k2pdfopt)
 }

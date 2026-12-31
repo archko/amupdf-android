@@ -17,7 +17,7 @@ import androidx.recyclerview.awidget.LinearLayoutManager
 import cn.archko.mupdf.R
 import cn.archko.mupdf.databinding.FragmentReflowPdfBinding
 import cn.archko.pdf.common.ReflowHelper
-import cn.archko.pdf.core.cache.BitmapCache
+import com.archko.reader.pdf.cache.ImageCache
 import cn.archko.pdf.core.cache.BitmapPool
 import cn.archko.pdf.core.common.IntentFile
 import cn.archko.pdf.core.listeners.ClickListener
@@ -33,8 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.vudroid.core.DecodeServiceBase
-import org.vudroid.core.codec.CodecDocument
+import com.archko.reader.pdf.decoder.DecoderFactory
 
 /**
  * @author: archko 2023/7/28 :14:34
@@ -100,12 +99,16 @@ class PdfReflowFragment : DialogFragment(R.layout.fragment_reflow_pdf) {
 
         //pdfPath = "/storage/emulated/0/book/3、医方真谛.pdf"
         pdfPath?.let {
-            val codecContext = DecodeServiceBase.openContext(it)
-            if (null == codecContext) {
+            val decoder = try {
+                DecoderFactory.create(requireActivity(), it)
+            } catch (e: Exception) {
+                null
+            }
+            if (null == decoder) {
                 Toast.makeText(requireActivity(), "open file error", Toast.LENGTH_SHORT).show()
                 return@let
             }
-            decodeService = DocDecodeService(codecContext)
+            decodeService = DocDecodeService(decoder)
             decodeService!!.setContainerView(iView)
             pdfAdapter = MupdfGridAdapter(
                 decodeService!!,
@@ -131,7 +134,7 @@ class PdfReflowFragment : DialogFragment(R.layout.fragment_reflow_pdf) {
                 }
             }
 
-            val document: CodecDocument = decodeService!!.open(pdfPath, true)
+            decodeService!!.open(pdfPath, true)
             pdfAdapter.notifyDataSetChanged()
         }
     }
@@ -214,7 +217,7 @@ class PdfReflowFragment : DialogFragment(R.layout.fragment_reflow_pdf) {
         job?.cancel()
 
         decodeService?.recycle()
-        BitmapCache.getInstance().clear()
+        ImageCache.clear()
         BitmapPool.getInstance().clear()
     }
 

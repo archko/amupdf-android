@@ -20,7 +20,7 @@ import androidx.recyclerview.awidget.LinearLayoutManager
 import cn.archko.mupdf.R
 import cn.archko.mupdf.databinding.FragmentPdfEditBinding
 import cn.archko.pdf.common.PDFCreaterHelper
-import cn.archko.pdf.core.cache.BitmapCache
+import com.archko.reader.pdf.cache.ImageCache
 import cn.archko.pdf.core.cache.BitmapPool
 import cn.archko.pdf.core.common.IntentFile
 import cn.archko.pdf.core.common.Logcat
@@ -35,9 +35,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.vudroid.core.DecodeServiceBase
-import org.vudroid.core.codec.CodecDocument
-import org.vudroid.pdfdroid.codec.PdfDocument
+import com.archko.reader.pdf.decoder.DecoderFactory
+import com.archko.reader.pdf.decoder.PdfDecoder
 
 /**
  * @author: archko 2023/3/8 :14:34
@@ -137,12 +136,16 @@ class PdfEditFragment : DialogFragment(R.layout.fragment_pdf_edit) {
             }
         }
         path?.let {
-            val codecContext = DecodeServiceBase.openContext(it)
-            if (null == codecContext) {
+            val decoder = try {
+                DecoderFactory.create(requireActivity(), it) as? PdfDecoder
+            } catch (e: Exception) {
+                null
+            }
+            if (null == decoder) {
                 Toast.makeText(requireActivity(), "open file error", Toast.LENGTH_SHORT).show()
                 return@let
             }
-            decodeService = DocDecodeService(codecContext)
+            decodeService = DocDecodeService(decoder)
             decodeService!!.setContainerView(iView)
             pdfAdapter = MupdfGridAdapter(
                 decodeService!!,
@@ -174,11 +177,11 @@ class PdfEditFragment : DialogFragment(R.layout.fragment_pdf_edit) {
             binding.recyclerView.adapter = pdfAdapter
             binding.recyclerView.setHasFixedSize(true)
 
-            val document: CodecDocument = decodeService!!.open(it, true)
+            decodeService!!.open(it, true)
             pdfAdapter.notifyDataSetChanged()
             pdfEditViewModel.setPdfDocument(
                 requireContext(),
-                (document as PdfDocument).document,
+                decoder.nativeDocument,
                 path!!,
                 decodeService!!.pageList
             )
@@ -194,7 +197,7 @@ class PdfEditFragment : DialogFragment(R.layout.fragment_pdf_edit) {
             }
             progressDialog.dismiss()
             if (result) {
-                BitmapCache.getInstance().clear()
+                ImageCache.clear()
                 decodeService?.recycle()
                 loadDoc()
                 val layoutManager = binding.recyclerView.layoutManager as GridLayoutManager
@@ -277,7 +280,7 @@ class PdfEditFragment : DialogFragment(R.layout.fragment_pdf_edit) {
 
         decodeService?.recycle()
 
-        BitmapCache.getInstance().clear()
+        ImageCache.clear()
         BitmapPool.getInstance().clear()
     }
 
@@ -292,7 +295,7 @@ class PdfEditFragment : DialogFragment(R.layout.fragment_pdf_edit) {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         binding.recyclerView.stopScroll()
-        BitmapCache.getInstance().clear()
+        ImageCache.clear()
 
         val defaultWidth = Utils.dipToPixel(newConfig.screenWidthDp.toFloat())
         val defaultHeight = Utils.dipToPixel(newConfig.screenHeightDp.toFloat())

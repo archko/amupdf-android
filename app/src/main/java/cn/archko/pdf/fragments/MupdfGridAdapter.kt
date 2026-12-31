@@ -9,11 +9,10 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.recyclerview.awidget.ARecyclerView
 import androidx.recyclerview.awidget.GridLayoutManager
-import cn.archko.pdf.core.cache.BitmapCache
+import com.archko.reader.pdf.cache.ImageCache
 import cn.archko.pdf.core.common.AppExecutors
 import cn.archko.pdf.core.listeners.ClickListener
 import cn.archko.pdf.decode.DocDecodeService
-import org.vudroid.core.DecodeService
 
 /**
  * @author: archko 2023/3/8 :14:34
@@ -28,7 +27,7 @@ class MupdfGridAdapter(
     ARecyclerView.Adapter<ARecyclerView.ViewHolder>() {
 
     override fun getItemCount(): Int {
-        return decodeService.getPageCount()
+        return decodeService.pageCount
     }
 
     fun viewWidth(): Int {
@@ -63,7 +62,7 @@ class MupdfGridAdapter(
 
     fun setCrop(crop: Boolean) {
         if (this.crop != crop) {
-            BitmapCache.getInstance().clear()
+            ImageCache.clear()
             this.crop = crop
             notifyDataSetChanged()
         }
@@ -108,14 +107,14 @@ class MupdfGridAdapter(
                 return@setOnLongClickListener true
             }
 
-            val bmp = BitmapCache.getInstance().getBitmap(cacheKey)
+            val bmp = ImageCache.getBitmap(cacheKey)
             if (null != bmp) {
                 Log.d("TAG", String.format("bind.hit cache:%s", aPage.index))
                 updateImage(bmp)
                 return
             }
 
-            val callback = object : DecodeService.DecodeCallback {
+            val callback = object : DocDecodeService.DecodeCallback {
                 override fun decodeComplete(bitmap: Bitmap?, param: Boolean, args: Any?) {
                     Log.d(
                         "TAG",

@@ -19,8 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import org.vudroid.core.codec.OutlineLink
-import org.vudroid.pdfdroid.codec.PdfDocument
+import com.archko.reader.pdf.entity.OutlineLink
+import com.archko.reader.pdf.util.loadOutlineItems
 
 class PDFViewModel : ViewModel() {
 
@@ -59,11 +59,9 @@ class PDFViewModel : ViewModel() {
             }
 
             links.clear()
-            PdfDocument.downOutline(
-                mupdfDocument!!.getDocument(),
-                mupdfDocument!!.loadOutline(),
-                links
-            )
+            mupdfDocument!!.getDocument()?.loadOutlineItems()?.forEach { item ->
+                links.add(OutlineLink(item.title, item.page, item.level))
+            }
 
             val cp = mupdfDocument!!.countPages()
             mPageSizes.clear()

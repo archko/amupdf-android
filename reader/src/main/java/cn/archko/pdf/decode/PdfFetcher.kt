@@ -8,7 +8,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.util.Size
 import cn.archko.pdf.core.App
-import cn.archko.pdf.core.cache.BitmapCache
+import com.archko.reader.pdf.cache.ImageCache
 import cn.archko.pdf.core.cache.BitmapPool
 import cn.archko.pdf.core.cache.FetcherCache
 import cn.archko.pdf.core.utils.FileUtils
@@ -25,8 +25,6 @@ import com.artifex.mupdf.fitz.Document
 import com.artifex.mupdf.fitz.Matrix
 import com.artifex.mupdf.fitz.Page
 import com.artifex.mupdf.fitz.android.AndroidDrawDevice
-import org.vudroid.djvudroid.codec.DjvuContext
-import org.vudroid.djvudroid.codec.DjvuPage
 import java.io.File
 
 /**
@@ -38,7 +36,7 @@ class PdfFetcher(
 ) : Fetcher {
 
     private fun loadBitmapFromCache(): Bitmap? {
-        var bmp = BitmapCache.getInstance().getBitmap(data.path)
+        var bmp = ImageCache.getBitmap(data.path)
         if (null != bmp) {
             return bmp
         }
@@ -72,19 +70,6 @@ class PdfFetcher(
         )
     }
 
-    private fun decodeDjvu(): Bitmap? {
-        val djvuContext = DjvuContext()
-        val djvuDocument = djvuContext.openDocument(data.path)
-
-        var bitmap: Bitmap? = null
-        if (djvuDocument.pageCount > 0) {
-            val djvuPage = djvuDocument.getPage(0)
-            bitmap = renderDjvuPage(djvuPage, data.width, data.height)
-        }
-
-        return bitmap
-    }
-
     private fun caculateSize(pWidth: Int, pHeight: Int, tWidth: Int, tHeight: Int): Size {
         val xscale = 1f * tWidth / pWidth
         val yscale = 1f * tHeight / pHeight
@@ -96,18 +81,6 @@ class PdfFetcher(
             w = (pWidth * yscale).toInt()
         }
         return Size(w, h)
-    }
-
-    private fun renderDjvuPage(page: DjvuPage, width: Int, height: Int): Bitmap {
-        val size = caculateSize(page.width, page.height, width, height)
-        val bitmap = page.renderBitmap(
-            Rect(0, 0, size.width, size.height),
-            size.width, size.height,
-            RectF(0f, 0f, 1f, 1f),
-            1f,
-            false
-        )
-        return bitmap
     }
 
     private fun decodeMuPdf(): Bitmap? {

@@ -11,6 +11,7 @@ import cn.archko.pdf.core.App
 import cn.archko.pdf.core.common.Logcat
 import cn.archko.pdf.core.utils.BitmapUtils
 import cn.archko.pdf.core.utils.FileUtils
+import com.archko.reader.pdf.cache.ImageCache
 import java.io.File
 
 /**
@@ -22,18 +23,34 @@ class FetcherCache {
         private var cachedBitmap: Bitmap? = null
 
         fun cacheBitmap(path: String, bitmap: Bitmap?) {
-            if (null == bitmap) {
+            if (null == bitmap || bitmap.isRecycled || path.isEmpty()) {
                 return
             }
-            BitmapCache.getInstance().addBitmap(path, bitmap)
-            val dir: File? = FileUtils.getExternalCacheDir(App.instance)
-            val cacheDir = File(dir, "image")
-            if (!cacheDir.exists()) {
+            val cacheFile = coverFile(path)
+            val cacheDir = cacheFile.parentFile
+            if (cacheDir != null && !cacheDir.exists()) {
                 cacheDir.mkdirs()
             }
-            val cachePath = String.format("%s/%s", cacheDir.getAbsolutePath(), path.hashCode())
-            Logcat.d(String.format("cacheBitmap:%s->%s", path, cachePath))
-            BitmapUtils.saveBitmapToFile(bitmap, File(cachePath))
+            Logcat.d(String.format("cacheBitmap:%s->%s", path, cacheFile.absolutePath))
+            BitmapUtils.saveBitmapToFile(bitmap, cacheFile)
+            ImageCache.addBitmap(path, bitmap)
+        }
+
+        fun hasCache(path: String): Boolean {
+            if (path.isEmpty()) {
+                return false
+            }
+            if (ImageCache.hasPage(path)) {
+                return true
+            }
+            val cacheFile = coverFile(path)
+            return cacheFile.exists() && cacheFile.length() > 0L
+        }
+
+        private fun coverFile(path: String): File {
+            val dir: File = FileUtils.getExternalCacheDir(App.instance)
+            val cacheDir = File(dir, "image")
+            return File(cacheDir, path.hashCode().toString())
         }
 
         fun createWhiteBitmap(width: Int, height: Int): Bitmap {

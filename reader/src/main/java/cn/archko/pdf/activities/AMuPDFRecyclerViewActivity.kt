@@ -42,7 +42,7 @@ import cn.archko.pdf.controller.PdfPageController
 import cn.archko.pdf.controller.TextPageController
 import cn.archko.pdf.controller.TtsDataCallback
 import cn.archko.pdf.controller.ViewMode
-import cn.archko.pdf.core.cache.BitmapCache
+import com.archko.reader.pdf.cache.ImageCache
 import cn.archko.pdf.core.cache.BitmapPool
 import cn.archko.pdf.core.common.AnnotationManager
 import cn.archko.pdf.core.common.Event
@@ -78,8 +78,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import org.vudroid.core.DecodeService
-import org.vudroid.core.codec.OutlineLink
+import cn.archko.pdf.decode.DocDecodeService
+import com.archko.reader.pdf.entity.OutlineLink
 import vn.chungha.flowbus.busEvent
 
 /**
@@ -221,7 +221,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         val mmkv = MMKV.mmkvWithID("seekArc")
         mmkv.remove("progress")
         BitmapPool.getInstance().clear()
-        BitmapCache.getInstance().clear()
+        ImageCache.clear()
     }
 
     private fun parseIntent() {
@@ -527,7 +527,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
 
     private fun applyViewMode(pos: Int) {
         BitmapPool.getInstance().clear()
-        BitmapCache.getInstance().clear()
+        ImageCache.clear()
 
         docViewModel.setCurrentPage(pos)
 
@@ -927,7 +927,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         val pos = getCurrentPos()
         val decodeService = (viewController as? ANormalViewController)?.decodeService
         if (mode == CropMode.MANUAL) {
-            val hasManual = decodeService?.pageSizeBean?.List?.any { it.manualCropBounds != null } == true
+            val hasManual = decodeService?.pageList?.any { it.manualCropBounds != null } == true
             if (currentMode == CropMode.MANUAL || !hasManual) {
                 showManualCropDialog(pos, decodeService)
                 return
@@ -939,17 +939,18 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         setReflowButton(docViewModel.getReflow())
     }
 
-    private fun showManualCropDialog(pos: Int, decodeService: DecodeService?) {
+    private fun showManualCropDialog(pos: Int, decodeService: DocDecodeService?) {
         val ds = decodeService ?: return
-        val aPage = ds.getAPage(pos) ?: return
+        val aPage = ds.getAPage(pos)
+        val controller = viewController as? ANormalViewController
         ManualCropDialog()
             .withPage(aPage, ds)
             .withListener { rect: Rect ->
-                ds.applyManualCrop(rect)
+                controller?.applyManualCrop(rect, null)
                 onManualCropApplied()
             }
             .withParityListener { rect: Rect ->
-                ds.applyManualCrop(rect, aPage.index % 2)
+                controller?.applyManualCrop(rect, aPage.index % 2)
                 onManualCropApplied()
             }
             .show(supportFragmentManager, "ManualCropDialog")
@@ -1092,7 +1093,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         ttsService?.stop()
 
         BitmapPool.getInstance().clear()
-        BitmapCache.getInstance().clear()
+        ImageCache.clear()
     }
 
     override fun onResume() {
@@ -1189,7 +1190,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             intent.setClassName(context, "com.baidu.ai.edge.ui.activity.OcrActivity")
             intent.putExtra("path", path)
             val key = System.currentTimeMillis().toString()
-            BitmapCache.getInstance().addBitmap(key, bitmap!!)
+            ImageCache.addBitmap(key, bitmap!!)
             intent.putExtra("key", key)
             intent.putExtra("name", pos.toString())
             context.startActivity(intent)

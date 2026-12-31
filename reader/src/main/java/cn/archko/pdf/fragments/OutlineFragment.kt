@@ -16,7 +16,7 @@ import cn.archko.pdf.core.common.Logcat
 import cn.archko.pdf.core.widgets.ColorItemDecoration
 import cn.archko.pdf.databinding.FragmentOutlineBinding
 import cn.archko.pdf.fragments.OutlineTabFragment.Companion.ARG_CURRENT_PAGE
-import org.vudroid.core.codec.OutlineLink
+import com.archko.reader.pdf.entity.OutlineLink
 
 /**
  * @author: archko 2019/7/11 :17:55

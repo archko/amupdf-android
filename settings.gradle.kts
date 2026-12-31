@@ -46,7 +46,6 @@ include(":app")
 
 include(":reader")
 include(":readercommon")
-include(":vudroid")
 include(":paddle-ocr")
 include(":pdf-recyclerview")
 //include(":k2pdfoptlib")

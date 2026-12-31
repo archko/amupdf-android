@@ -34,8 +34,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import org.json.JSONException
-import org.vudroid.core.codec.CodecDocument
-import org.vudroid.core.codec.SearchResult
+import com.archko.reader.pdf.component.SearchResult
+import com.archko.reader.pdf.decoder.internal.ImageDecoder
 
 /**
  * @author: archko 2024/12/11 :17:55
@@ -45,10 +45,10 @@ open class SearchFragment : DialogFragment(R.layout.dialog_search_doc) {
     private lateinit var binding: DialogSearchDocBinding
     private var mDataListener: DataListener? = null
     private var textAdapter: TextAdapter? = null
-    private var document: CodecDocument? = null
+    private var document: ImageDecoder? = null
     private var keyword: String? = null
 
-    fun setDocument(document: CodecDocument?) {
+    fun setDocument(document: ImageDecoder?) {
         this.document = document
     }
 
@@ -131,7 +131,7 @@ open class SearchFragment : DialogFragment(R.layout.dialog_search_doc) {
         lifecycleScope.launch {
             flow {
                 try {
-                    val result = document?.search(text, 0)
+                    val result = document?.search(text) ?: emptyList()
 
                     emit(ResponseHandler.Success(result))
                 } catch (e: JSONException) {
@@ -146,9 +146,10 @@ open class SearchFragment : DialogFragment(R.layout.dialog_search_doc) {
                     if (res is ResponseHandler.Success) {
                         binding.progressCircular.visibility = View.GONE
                         if (res.data != null) {
-                            textAdapter?.data = (res.data!!)
+                            val list = res.data as List<SearchResult>
+                            textAdapter?.data = list.toMutableList()
                             textAdapter?.notifyDataSetChanged()
-                            if (res.data!!.isEmpty()) {
+                            if (list.isEmpty()) {
                                 Toast.makeText(requireContext(), "No Results", Toast.LENGTH_SHORT)
                                     .show()
                             }
@@ -189,7 +190,7 @@ open class SearchFragment : DialogFragment(R.layout.dialog_search_doc) {
                 page.text = String.format("%s", searchResult?.page?.plus(1))
 
                 // 高亮关键词
-                val text = searchResult?.text
+                val text = searchResult?.context?.ifBlank { searchResult?.text } ?: ""
                 val spannableString = SpannableString(text)
                 val keyword = this@SearchFragment.keyword
 

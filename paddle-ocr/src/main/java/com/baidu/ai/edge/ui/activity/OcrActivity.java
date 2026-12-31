@@ -30,7 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import cn.archko.pdf.core.App;
-import cn.archko.pdf.core.cache.BitmapCache;
+import com.archko.reader.pdf.cache.ImageCache;
 import cn.archko.pdf.core.common.AppExecutors;
 import cn.archko.pdf.core.common.IntentFile;
 import cn.archko.pdf.core.utils.FileUtils;
@@ -51,7 +51,7 @@ public class OcrActivity extends AbsOcrActivity {
         intent.putExtra(INTENT_PATH, path);
         if (null != bitmap) {
             String key = String.valueOf(System.currentTimeMillis());
-            BitmapCache.getInstance().addBitmap(key, bitmap);
+            ImageCache.addBitmap(key, bitmap);
             intent.putExtra("key", key);
         }
         intent.putExtra("name", name);
@@ -124,7 +124,7 @@ public class OcrActivity extends AbsOcrActivity {
         Intent intent = getIntent();
         String key = intent.getStringExtra("key");
         if (!TextUtils.isEmpty(key)) {
-            bitmap = BitmapCache.getInstance().getBitmap(key);
+            bitmap = ImageCache.getBitmap(key);
         }
         if (TextUtils.isEmpty(mPath)) {
             if (Intent.ACTION_VIEW == intent.getAction()) {

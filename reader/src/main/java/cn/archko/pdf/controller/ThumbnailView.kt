@@ -15,14 +15,13 @@ import android.widget.Toast
 import androidx.recyclerview.awidget.ARecyclerView
 import androidx.recyclerview.awidget.GridLayoutManager
 import androidx.recyclerview.awidget.LinearLayoutManager
-import cn.archko.pdf.core.cache.BitmapCache
+import com.archko.reader.pdf.cache.ImageCache
 import cn.archko.pdf.core.common.AppExecutors
 import cn.archko.pdf.core.listeners.ClickListener
 import cn.archko.pdf.decode.DocDecodeService
 import cn.archko.pdf.decode.DocDecodeService.IView
-import org.vudroid.core.DecodeService
-import org.vudroid.core.DecodeServiceBase
-import org.vudroid.core.codec.CodecDocument
+import com.archko.reader.pdf.decoder.DecoderFactory
+import com.archko.reader.pdf.decoder.internal.ImageDecoder
 
 /**
  * @author: archko 2025/5/8 :14:34
@@ -37,7 +36,7 @@ class ThumbnailView(
     private var pdfAdapter: MupdfAdapter? = null
     private var path: String? = null
     private var crop: Boolean = false
-    var document: CodecDocument? = null
+    var document: ImageDecoder? = null
     private var selectedPosition: Int = 0
     private var layoutManager: LinearLayoutManager? = null
     private var isLoading: Boolean = false
@@ -50,15 +49,19 @@ class ThumbnailView(
         }
         isLoading = true
         AppExecutors.instance.diskIO().execute {
-            val codecContext = DecodeServiceBase.openContext(docPath)
-            if (null == codecContext) {
+            val decoder = try {
+                DecoderFactory.create(context, docPath)
+            } catch (e: Exception) {
+                null
+            }
+            if (null == decoder) {
                 AppExecutors.instance.mainThread().execute {
                     isLoading = false
                     Toast.makeText(context, "open file error", Toast.LENGTH_SHORT).show()
                 }
                 return@execute
             }
-            val service = DocDecodeService(codecContext)
+            val service = DocDecodeService(decoder)
             val iView = object : IView {
                 override fun getWidth(): Int {
                     return recyclerView.width
@@ -137,7 +140,7 @@ class ThumbnailView(
         private var selectedPosition = 0
 
         override fun getItemCount(): Int {
-            return decodeService.getPageCount()
+            return decodeService.pageCount
         }
 
         fun viewWidth(): Int {
@@ -257,7 +260,7 @@ class ThumbnailView(
 
                 view.setOnClickListener { clickListener.click(view, position) }
 
-                val bmp = BitmapCache.getInstance().getBitmap(cacheKey)
+                val bmp = ImageCache.getBitmap(cacheKey)
                 if (null != bmp) {
                     Log.d("TAG", String.format("bind.hit cache:%s", aPage.index))
                     updateImage(bmp)
@@ -270,7 +273,7 @@ class ThumbnailView(
                     if (index != position || token != bindToken) {
                         return@Runnable
                     }
-                    val callback = object : DecodeService.DecodeCallback {
+                    val callback = object : DocDecodeService.DecodeCallback {
                         override fun decodeComplete(bitmap: Bitmap?, param: Boolean, args: Any?) {
                             Log.d(
                                 "TAG",
