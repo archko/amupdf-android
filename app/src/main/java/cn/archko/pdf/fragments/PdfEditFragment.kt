@@ -197,8 +197,8 @@ class PdfEditFragment : DialogFragment(R.layout.fragment_pdf_edit) {
             }
             progressDialog.dismiss()
             if (result) {
-                ImageCache.clear()
                 decodeService?.recycle()
+                // recycle 已同步关闭旧文档并清理缓存，随后再打开新文档
                 loadDoc()
                 val layoutManager = binding.recyclerView.layoutManager as GridLayoutManager
                 layoutManager.scrollToPositionWithOffset(position, 0)
@@ -280,6 +280,7 @@ class PdfEditFragment : DialogFragment(R.layout.fragment_pdf_edit) {
 
         decodeService?.recycle()
 
+        // 关闭文档时同步清理全局缓存与位图池，先清 ImageCache 再清 BitmapPool。
         ImageCache.clear()
         BitmapPool.getInstance().clear()
     }

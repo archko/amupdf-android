@@ -313,7 +313,9 @@ public class TiffDecoder(
     override fun close() {
         tiffLoader?.close()
 
+        // 关闭文档时同步清理全局缓存与位图池，先清 ImageCache 再清 BitmapPool。
         ImageCache.clear()
+        BitmapPool.getInstance().clear()
     }
 
     private fun cacheCoverIfNeeded() {

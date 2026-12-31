@@ -17,6 +17,8 @@ import cn.archko.pdf.core.common.StatusBarHelper
 import com.archko.reader.pdf.component.DocumentView
 import com.archko.reader.pdf.component.Horizontal
 import com.archko.reader.pdf.component.Vertical
+import com.archko.reader.pdf.cache.ImageCache
+import cn.archko.pdf.core.cache.BitmapPool
 import com.archko.reader.pdf.decoder.DecoderFactory
 import com.archko.reader.pdf.decoder.internal.ImageDecoder
 
@@ -101,7 +103,7 @@ class AlbumViewerActivity : FragmentActivity() {
                 documentView.onPageChanged = { page ->
                     updatePageProgress(page)
                 }
-                documentView.onTapNonPageArea = {
+                documentView.onDoubleTapToolbar = {
                     controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 }
                 pageSlider?.max = (pageCount - 1).coerceAtLeast(0)
@@ -151,6 +153,9 @@ class AlbumViewerActivity : FragmentActivity() {
         documentView?.release()
         documentView = null
         decoder = null
+        // 关闭文档时同步清理全局缓存与位图池，先清 ImageCache 再清 BitmapPool。
+        ImageCache.clear()
+        BitmapPool.getInstance().clear()
         super.onDestroy()
     }
 }

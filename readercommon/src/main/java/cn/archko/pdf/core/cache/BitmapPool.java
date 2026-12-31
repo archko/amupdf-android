@@ -3,14 +3,22 @@ package cn.archko.pdf.core.cache;
 import android.graphics.Bitmap;
 
 import androidx.annotation.NonNull;
-import androidx.core.util.Pools;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Created by archko on 16/12/24.
  */
 public class BitmapPool {
 
-    private final FixedSimplePool<Bitmap> simplePool;
+    // 池子同时受数量和总字节数限制，避免大图缩放产生的大尺寸位图长期占住内存。
+    private static final int MAX_POOL_COUNT = 12;
+    private static final long MAX_POOL_BYTES = 24L * 1024L * 1024L;
+    private static final long MAX_SINGLE_BITMAP_BYTES = 10L * 1024L * 1024L;
+
+    private final List<Bitmap> pooled = new ArrayList<>(MAX_POOL_COUNT);
+    private long pooledBytes = 0L;
     private final Object mLock = new Object();
 
     public static BitmapPool getInstance() {
@@ -23,7 +31,6 @@ public class BitmapPool {
     }
 
     private BitmapPool() {
-        simplePool = new FixedSimplePool<>(18);
     }
 
     public Bitmap acquire(int width, int height) {
@@ -35,81 +42,86 @@ public class BitmapPool {
             throw new IllegalArgumentException("width and height must be > 0");
         }
         final Bitmap.Config finalConfig = (config == null) ? Bitmap.Config.ARGB_8888 : config;
-        Bitmap bitmap = null;
 
         synchronized (mLock) {
-            while (true) {
-                Bitmap candidate = simplePool.acquire();
-                if (candidate == null) {
-                    break;
-                }
+            // 从最近放入的位图开始查找尺寸/配置完全匹配的项，避免队头尺寸不匹配就放弃整个池。
+            for (int i = pooled.size() - 1; i >= 0; i--) {
+                Bitmap candidate = pooled.get(i);
+                long candidateBytes = byteSize(candidate);
                 if (candidate.isRecycled()) {
+                    pooled.remove(i);
+                    pooledBytes = Math.max(0L, pooledBytes - candidateBytes);
                     continue;
                 }
                 if (candidate.getConfig() != finalConfig) {
-                    candidate.recycle();
+                    pooled.remove(i);
+                    pooledBytes = Math.max(0L, pooledBytes - candidateBytes);
+                    recycle(candidate);
                     continue;
                 }
                 if (candidate.getWidth() == width && candidate.getHeight() == height) {
-                    bitmap = candidate;
-                } else {
-                    // 尺寸不匹配，归还池中供以后复用，不能直接丢弃
-                    simplePool.release(candidate);
-                }
-                break;
-            }
-
-            if (bitmap != null) {
-                try {
-                    // 擦除颜色（0表示透明），复用前清空画布
-                    bitmap.eraseColor(0);
-                } catch (Exception e) {
-                    // 极端情况擦除失败，回收后新建
-                    bitmap.recycle();
-                    bitmap = null;
+                    try {
+                        // 擦除颜色（0表示透明），复用前清空画布
+                        candidate.eraseColor(0);
+                        pooled.remove(i);
+                        pooledBytes = Math.max(0L, pooledBytes - candidateBytes);
+                        return candidate;
+                    } catch (Exception e) {
+                        // 极端情况擦除失败，回收后继续查找
+                        pooled.remove(i);
+                        pooledBytes = Math.max(0L, pooledBytes - candidateBytes);
+                        recycle(candidate);
+                    }
                 }
             }
         }
 
-        if (bitmap == null) {
-            // 池内无可用Bitmap，新建
-            bitmap = createBitmapSafe(width, height, finalConfig);
-        }
-
-        return bitmap;
+        // 池内无可用Bitmap，新建
+        return createBitmapSafe(width, height, finalConfig);
     }
 
     public void release(Bitmap bitmap) {
         if (bitmap == null || bitmap.isRecycled() || !bitmap.isMutable()) {
             return;
         }
+        final long bytes = byteSize(bitmap);
+        if (bytes <= 0L || bytes > MAX_SINGLE_BITMAP_BYTES) {
+            // 超大位图不进入池子，否则一次缩放就可能把几十 MB 内存留在池中
+            recycle(bitmap);
+            return;
+        }
 
         synchronized (mLock) {
-            boolean isRelease = simplePool.release(bitmap);
-            if (!isRelease) {
-                //System.out.println("recycle bitmap:" + bitmap);
-                if (!bitmap.isRecycled()) {
-                    bitmap.recycle();
+            for (Bitmap item : pooled) {
+                if (item == bitmap) {
+                    return;
                 }
+            }
+            // 超出数量或总内存预算时，优先淘汰池中最早放入的位图
+            while (!pooled.isEmpty()
+                    && (pooled.size() >= MAX_POOL_COUNT || pooledBytes + bytes > MAX_POOL_BYTES)) {
+                Bitmap removed = pooled.remove(0);
+                pooledBytes = Math.max(0L, pooledBytes - byteSize(removed));
+                if (removed != bitmap) {
+                    recycle(removed);
+                }
+            }
+            if (pooled.size() < MAX_POOL_COUNT && pooledBytes + bytes <= MAX_POOL_BYTES) {
+                pooled.add(bitmap);
+                pooledBytes += bytes;
+            } else {
+                recycle(bitmap);
             }
         }
     }
 
     public void clear() {
         synchronized (mLock) {
-            if (simplePool == null) {
-                return;
+            for (Bitmap bitmap : pooled) {
+                recycle(bitmap);
             }
-            Bitmap bitmap;
-            while ((bitmap = simplePool.acquire()) != null) {
-                try {
-                    if (!bitmap.isRecycled()) {
-                        bitmap.recycle();
-                    }
-                } catch (Exception e) {
-                    // 忽略回收异常，保证清空流程完成
-                }
-            }
+            pooled.clear();
+            pooledBytes = 0L;
         }
     }
 
@@ -117,60 +129,49 @@ public class BitmapPool {
         try {
             return Bitmap.createBitmap(width, height, config);
         } catch (OutOfMemoryError | IllegalArgumentException e) {
-            // 内存不足/参数错误时，尝试降级为RGB_565（更省内存）
+            // OOM 时先释放池内缓存，再按原配置重试一次
+            clear();
             try {
-                return Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565);
-            } catch (Exception ex) {
-                // 最终兜底，抛出明确异常
-                throw new RuntimeException("create bitmap failed, width:" + width + ", height:" + height, ex);
+                return Bitmap.createBitmap(width, height, config);
+            } catch (OutOfMemoryError | IllegalArgumentException retryError) {
+                // 内存仍然不足时，降级为 RGB_565（更省内存）
+                try {
+                    return Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565);
+                } catch (OutOfMemoryError | IllegalArgumentException ex) {
+                    throw new RuntimeException(
+                            "create bitmap failed, width:" + width + ", height:" + height,
+                            ex
+                    );
+                }
             }
         }
     }
 
-    public static class FixedSimplePool<T> implements Pools.Pool<T> {
-        private final Object[] mPool;
-        private int mPoolSize;
-
-        public FixedSimplePool(int maxPoolSize) {
-            if (maxPoolSize <= 0) {
-                throw new IllegalArgumentException("The max pool size must be > 0");
-            }
-            mPool = new Object[maxPoolSize];
+    private static long byteSize(Bitmap bitmap) {
+        if (bitmap == null || bitmap.isRecycled()) {
+            return 0L;
         }
-
-        @Override
-        @SuppressWarnings("unchecked")
-        public synchronized T acquire() {
-            if (mPoolSize > 0) {
-                final int lastPooledIndex = mPoolSize - 1;
-                T instance = (T) mPool[lastPooledIndex];
-                mPool[lastPooledIndex] = null;
-                mPoolSize--;
-                return instance;
+        try {
+            return bitmap.getAllocationByteCount();
+        } catch (Throwable ignored) {
+            try {
+                return bitmap.getByteCount();
+            } catch (Throwable t) {
+                return 0L;
             }
-            return null;
         }
+    }
 
-        @Override
-        public synchronized boolean release(@NonNull T instance) {
-            if (isInPool(instance)) {
-                return true;
-            }
-            if (mPoolSize < mPool.length) {
-                mPool[mPoolSize] = instance;
-                mPoolSize++;
-                return true;
-            }
-            return false;
+    private static void recycle(Bitmap bitmap) {
+        if (bitmap == null) {
+            return;
         }
-
-        private synchronized boolean isInPool(@NonNull T instance) {
-            for (int i = 0; i < mPoolSize; i++) {
-                if (mPool[i] == instance) {
-                    return true;
-                }
+        try {
+            if (!bitmap.isRecycled()) {
+                bitmap.recycle();
             }
-            return false;
+        } catch (Exception ignored) {
+            // 忽略回收异常，保证清理流程完成
         }
     }
 }

@@ -312,7 +312,10 @@ public class DjvuDecoder(
         }
 
         linksCache.clear()
+
+        // 关闭文档时同步清理全局缓存与位图池，先清 ImageCache 再清 BitmapPool。
         ImageCache.clear()
+        BitmapPool.clear()
     }
 
     private fun prepareSizes(): List<Size> {

@@ -41,6 +41,9 @@ import kotlin.math.roundToInt
 private const val MAX_ZOOM = 30f
 private const val TILE_REFRESH_INTERVAL_MS = 32L
 
+// OverScroller 默认摩擦系数约为 0.015，降低后 fling 滑行更久、惯性更强
+private const val FLING_FRICTION = 0.009f
+
 /**
  * Android View 实现的文档视图
  */
@@ -79,7 +82,9 @@ class DocumentView @JvmOverloads constructor(
     private val drawingPoints = ArrayList<Offset>()
     private var isDrawing = false
 
-    private val overScroller = OverScroller(context)
+    private val overScroller = OverScroller(context).apply {
+        setFriction(FLING_FRICTION)
+    }
     private var lastTileRefreshAt = 0L
     private var dragging = false
     private var flinging = false

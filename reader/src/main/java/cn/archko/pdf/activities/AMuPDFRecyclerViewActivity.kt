@@ -220,8 +220,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     private fun clean() {
         val mmkv = MMKV.mmkvWithID("seekArc")
         mmkv.remove("progress")
-        BitmapPool.getInstance().clear()
-        ImageCache.clear()
     }
 
     private fun parseIntent() {
@@ -526,9 +524,6 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
     }
 
     private fun applyViewMode(pos: Int) {
-        BitmapPool.getInstance().clear()
-        ImageCache.clear()
-
         docViewModel.setCurrentPage(pos)
 
         createControls()
@@ -1092,8 +1087,9 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         unbindTtsService()
         ttsService?.stop()
 
-        BitmapPool.getInstance().clear()
+        // 关闭文档时同步清理全局缓存与位图池，先清 ImageCache 再清 BitmapPool。
         ImageCache.clear()
+        BitmapPool.getInstance().clear()
     }
 
     override fun onResume() {

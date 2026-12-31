@@ -778,11 +778,15 @@ public class Page internal constructor(
                 ) {
                     if (bitmap == null || pageViewState.isShutdown()) {
                         thumbLoading.set(false)
+                        if (!pageViewState.isShutdown()) {
+                            pageViewState.scheduleDecodeRetry(DECODE_RETRY_DELAY_MS)
+                        }
                         return
                     }
 
-                    val newState = ImageCache.putPage(key, bitmap)
-                    val acquired = newState.acquire()
+                    // 入缓存时已经持有引用，避免 put 与 acquire 之间被其他线程 clear/evict
+                    val newState = ImageCache.putPageAcquired(key, bitmap)
+                    val acquired = !newState.isRecycled()
 
                     pageViewState.postToMain {
                         thumbLoading.set(false)
@@ -795,6 +799,10 @@ public class Page internal constructor(
                             thumbBitmap = newState
                         } else if (acquired) {
                             ImageCache.releasePage(newState)
+                        }
+
+                        if (!acquired && !pageViewState.isShutdown()) {
+                            pageViewState.scheduleDecodeRetry(DECODE_RETRY_DELAY_MS)
                         }
 
                         loadLinks()
@@ -963,6 +971,7 @@ public class Page internal constructor(
                     if (bitmap == null || error != null) {
                         node.retryAfter = System.currentTimeMillis() + DECODE_RETRY_DELAY_MS
                         node.decodeStatus.set(DecodeStatus.FAILED)
+                        pageViewState.scheduleDecodeRetry(DECODE_RETRY_DELAY_MS)
                         return
                     }
 
@@ -975,8 +984,9 @@ public class Page internal constructor(
                      */
                     node.decodeStatus.set(DecodeStatus.DECODED)
 
-                    val newState = ImageCache.putNode(node.cacheKey, bitmap)
-                    val acquired = newState.acquire()
+                    // put 时即持有一个引用：避免刚入缓存、尚未发布时被 clear 立即回收
+                    val newState = ImageCache.putNodeAcquired(node.cacheKey, bitmap)
+                    val acquired = !newState.isRecycled()
 
                     pageViewState.postToMain {
                         // ---------------------------------------------
@@ -1009,6 +1019,7 @@ public class Page internal constructor(
 
                             node.retryAfter = System.currentTimeMillis() + DECODE_RETRY_DELAY_MS
                             node.decodeStatus.set(DecodeStatus.FAILED)
+                            pageViewState.scheduleDecodeRetry(DECODE_RETRY_DELAY_MS)
                         }
 
                         /*
@@ -1346,7 +1357,7 @@ public class Page internal constructor(
          *
          * 正在 MuPDF 中执行超过这个时间也绝不会重试。
          */
-        const val DECODE_RETRY_DELAY_MS = 1500L
+        const val DECODE_RETRY_DELAY_MS = 500L
     }
 
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)

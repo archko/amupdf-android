@@ -118,6 +118,23 @@ public class PageViewState(
     private var lastInteractionAt: Long = 0L
 
     private val wantedPagesRef = AtomicReference<Set<Int>>(emptySet())
+    private val retryScheduled = AtomicBoolean(false)
+
+    /**
+     * 解码失败（或刚发布的状态被回收）后，延迟重新扫描可见区域并重试，
+     * 避免页面停在 FAILED 后除非用户再次交互否则永远黑屏。
+     */
+    internal fun scheduleDecodeRetry(delayMs: Long) {
+        if (isShutdown) return
+        if (!retryScheduled.compareAndSet(false, true)) return
+        mainScope.launch {
+            delay(delayMs + 32L)
+            retryScheduled.set(false)
+            if (!isShutdown) {
+                updateVisibleNow(true)
+            }
+        }
+    }
 
     public var onPageLinkClick: ((pageIndex: Int) -> Unit)? = null
     public var onUrlLinkClick: ((url: String) -> Unit)? = null
@@ -545,7 +562,6 @@ public class PageViewState(
         // 只能由最外层持有者关闭 decoder，否则会关闭其他视图仍在使用的文档。
         if (closeDecoderOnShutdown) {
             state.close()
-            ImageCache.clear()
         }
     }
 
