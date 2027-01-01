@@ -7,8 +7,8 @@ import android.widget.RelativeLayout
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.awidget.ARecyclerView
-import androidx.recyclerview.awidget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
 import cn.archko.pdf.adapters.MuPDFTextAdapter
 import cn.archko.pdf.core.common.Logcat
 import cn.archko.pdf.core.entity.BookProgress
@@ -46,7 +46,7 @@ OutlineListener, AViewController {
 
     private var viewModel = TextViewModel()
 
-    protected override fun createRecyclerView(): ARecyclerView {
+    protected override fun createRecyclerView(): RecyclerView {
         return PdfRecyclerView(context)
     }
 

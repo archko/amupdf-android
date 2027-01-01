@@ -20,8 +20,8 @@ import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
-import androidx.recyclerview.awidget.ARecyclerView
-import androidx.recyclerview.awidget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
 import cn.archko.pdf.R
 import com.archko.reader.pdf.cache.ImageCache
 import cn.archko.pdf.core.cache.ReflowViewCache
@@ -188,7 +188,7 @@ OutlineListener, AViewController {
     var viewHeight = 1080
 
     private val reflowCache = ReflowViewCache()
-    private var pdfAdapter: ARecyclerView.Adapter<ReflowViewHolder>? = null
+    private var pdfAdapter: RecyclerView.Adapter<ReflowViewHolder>? = null
 
     init {
         viewWidth = Utils.getScreenWidthPixelWithOrientation(context)
@@ -230,14 +230,14 @@ OutlineListener, AViewController {
             dividerDecoration = ViewerDividerItemDecoration(scrollOrientation).also {
                 addItemDecoration(it)
             }
-            addOnScrollListener(object : ARecyclerView.OnScrollListener() {
-                override fun onScrollStateChanged(recyclerView: ARecyclerView, newState: Int) {
-                    if (newState == ARecyclerView.SCROLL_STATE_IDLE) {
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                         updateProgress(getCurrentPos())
                     }
                 }
 
-                override fun onScrolled(recyclerView: ARecyclerView, dx: Int, dy: Int) {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (dx != 0 || dy != 0) {
                         updateProgress(getCurrentPos())
                     }
@@ -331,11 +331,11 @@ OutlineListener, AViewController {
         initStyleControls()
 
         val dm = context.resources.displayMetrics
-        pdfAdapter = object : ARecyclerView.Adapter<ReflowViewHolder>() {
+        pdfAdapter = object : RecyclerView.Adapter<ReflowViewHolder>() {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ReflowViewHolder {
                 val pdfView = ReflowView(context)
                 val holder = ReflowViewHolder(pdfView)
-                val lp: ARecyclerView.LayoutParams = ARecyclerView.LayoutParams(
+                val lp: RecyclerView.LayoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     viewHeight
                 )
@@ -699,7 +699,7 @@ OutlineListener, AViewController {
     }
 
     inner class ReflowViewHolder(private var pageView: ReflowView) :
-        ARecyclerView.ViewHolder(pageView) {
+        RecyclerView.ViewHolder(pageView) {
 
         private var index: Int = 0
 
@@ -798,12 +798,12 @@ OutlineListener, AViewController {
         }
 
         private fun setItemHeight(height: Int) {
-            var lp = pageView.layoutParams as ARecyclerView.LayoutParams?
+            var lp = pageView.layoutParams as RecyclerView.LayoutParams?
             if (null == lp) {
-                lp = ARecyclerView.LayoutParams(ARecyclerView.LayoutParams.MATCH_PARENT, height)
+                lp = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, height)
                 pageView.layoutParams = lp
             } else {
-                lp.width = ARecyclerView.LayoutParams.MATCH_PARENT
+                lp.width = RecyclerView.LayoutParams.MATCH_PARENT
                 lp.height = height
                 pageView.layoutParams = lp
             }

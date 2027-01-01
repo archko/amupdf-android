@@ -2,7 +2,7 @@ package cn.archko.pdf.adapters
 
 import android.content.Context
 import android.view.ViewGroup
-import androidx.recyclerview.awidget.ARecyclerView
+import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.RecyclerView
 import cn.archko.pdf.common.StyleHelper
 import cn.archko.pdf.core.App
@@ -16,7 +16,7 @@ import cn.archko.pdf.core.utils.Utils
 class MuPDFTextAdapter(
     private val context: Context,
     private var styleHelper: StyleHelper?,
-) : ARecyclerView.Adapter<ReflowTextViewHolder>() {
+) : RecyclerView.Adapter<ReflowTextViewHolder>() {
 
     private var screenHeight = 1080
     private var screenWidth = 1920

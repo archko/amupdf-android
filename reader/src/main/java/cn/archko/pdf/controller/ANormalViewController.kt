@@ -9,8 +9,8 @@ import android.widget.RelativeLayout
 import android.widget.Toast
 import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentActivity
-import androidx.recyclerview.awidget.ARecyclerView
-import androidx.recyclerview.awidget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
 import cn.archko.pdf.core.common.AnnotationManager
 import cn.archko.pdf.core.common.AppExecutors.Companion.instance
 import cn.archko.pdf.core.common.Logcat
@@ -25,6 +25,7 @@ import cn.archko.pdf.core.entity.TtsBean
 import cn.archko.pdf.core.listeners.ClickListener
 import cn.archko.pdf.core.listeners.DataListener
 import cn.archko.pdf.core.utils.Utils
+import cn.archko.pdf.core.widgets.IosRecyclerView
 import cn.archko.pdf.decode.DocDecodeService
 import cn.archko.pdf.fragments.SearchFragment
 import cn.archko.pdf.listeners.AViewController
@@ -63,7 +64,7 @@ open class ANormalViewController(
     private lateinit var frameLayout: RelativeLayout
     var decodeService: DocDecodeService? = null
     private var thumbnailView: ThumbnailView? = null
-    private var recyclerView: ARecyclerView? = null
+    private var recyclerView: RecyclerView? = null
 
     protected var mPageSizes: List<APage>? = null
     private var scrollOrientation = LinearLayoutManager.VERTICAL
@@ -125,7 +126,7 @@ open class ANormalViewController(
             ViewGroup.LayoutParams.MATCH_PARENT
         )
         lp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT)
-        recyclerView = ARecyclerView(context)
+        recyclerView = IosRecyclerView(context)
         frameLayout.addView(recyclerView, lp)
         thumbnailView = ThumbnailView(context, recyclerView!!, clickListener)
         thumbnailView?.setPath(mPath)

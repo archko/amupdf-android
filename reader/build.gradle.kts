@@ -60,6 +60,5 @@ dependencies {
     //    exclude group: "androidx.fragment"
     //}
     api(project(":readercommon"))
-    api(project(":pdf-recyclerview"))
     api(libs.k2pdfopt)
 }

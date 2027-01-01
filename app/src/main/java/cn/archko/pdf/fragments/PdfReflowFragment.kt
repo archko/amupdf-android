@@ -13,7 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.awidget.LinearLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import cn.archko.mupdf.R
 import cn.archko.mupdf.databinding.FragmentReflowPdfBinding
 import cn.archko.pdf.common.ReflowHelper

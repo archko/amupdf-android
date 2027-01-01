@@ -8,8 +8,8 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.ImageView
-import androidx.recyclerview.awidget.ARecyclerView
-import androidx.recyclerview.awidget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
 import cn.archko.mupdf.R
 import cn.archko.mupdf.databinding.DialogReflowBinding
 import cn.archko.pdf.common.ReflowHelper
@@ -165,7 +165,7 @@ class ReflowDialog(
     private class ImageAdapter(
         var context: Context,
     ) :
-        ARecyclerView.Adapter<ARecyclerView.ViewHolder>() {
+        RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         var bitmaps: List<Bitmap>? = null
 
@@ -179,12 +179,12 @@ class ReflowDialog(
         override fun onCreateViewHolder(
             parent: ViewGroup,
             viewType: Int
-        ): ARecyclerView.ViewHolder {
+        ): RecyclerView.ViewHolder {
             val view = ImageView(context)
                 .apply {
-                    layoutParams = ARecyclerView.LayoutParams(
-                        ARecyclerView.LayoutParams.MATCH_PARENT,
-                        ARecyclerView.LayoutParams.WRAP_CONTENT
+                    layoutParams = RecyclerView.LayoutParams(
+                        RecyclerView.LayoutParams.MATCH_PARENT,
+                        RecyclerView.LayoutParams.WRAP_CONTENT
                     )
                     adjustViewBounds = true
                 }
@@ -192,12 +192,12 @@ class ReflowDialog(
             return ImageHolder(view)
         }
 
-        override fun onBindViewHolder(viewHolder: ARecyclerView.ViewHolder, position: Int) {
+        override fun onBindViewHolder(viewHolder: RecyclerView.ViewHolder, position: Int) {
             val pdfHolder = viewHolder as ImageHolder
             pdfHolder.onBind(position)
         }
 
-        inner class ImageHolder(internal var view: ImageView) : ARecyclerView.ViewHolder(view) {
+        inner class ImageHolder(internal var view: ImageView) : RecyclerView.ViewHolder(view) {
 
             fun onBind(position: Int) {
                 view.setImageBitmap(bitmaps?.get(position))

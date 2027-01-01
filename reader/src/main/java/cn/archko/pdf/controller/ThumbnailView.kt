@@ -12,9 +12,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView;
 import android.widget.Toast
-import androidx.recyclerview.awidget.ARecyclerView
-import androidx.recyclerview.awidget.GridLayoutManager
-import androidx.recyclerview.awidget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import com.archko.reader.pdf.cache.ImageCache
 import cn.archko.pdf.core.common.AppExecutors
 import cn.archko.pdf.core.listeners.ClickListener
@@ -28,7 +28,7 @@ import com.archko.reader.pdf.decoder.internal.ImageDecoder
  */
 class ThumbnailView(
     private val context: Context,
-    private val recyclerView: ARecyclerView,
+    private val recyclerView: RecyclerView,
     private val clickListener: ClickListener<View>
 ) {
 
@@ -131,11 +131,11 @@ class ThumbnailView(
     private class MupdfAdapter(
         var decodeService: DocDecodeService,
         var context: Context,
-        var recyclerView: ARecyclerView,
+        var recyclerView: RecyclerView,
         private var crop: Boolean,
         var clickListener: ClickListener<View>
     ) :
-        ARecyclerView.Adapter<ARecyclerView.ViewHolder>() {
+        RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         private var selectedPosition = 0
 
@@ -154,7 +154,7 @@ class ThumbnailView(
         override fun onCreateViewHolder(
             parent: ViewGroup,
             viewType: Int
-        ): ARecyclerView.ViewHolder {
+        ): RecyclerView.ViewHolder {
             val width: Int = viewWidth()
             val view = AImageView(context)
                 .apply {
@@ -167,13 +167,13 @@ class ThumbnailView(
             return PdfHolder(view)
         }
 
-        override fun onBindViewHolder(viewHolder: ARecyclerView.ViewHolder, position: Int) {
+        override fun onBindViewHolder(viewHolder: RecyclerView.ViewHolder, position: Int) {
             val pdfHolder = viewHolder as PdfHolder
 
             pdfHolder.onBind(position)
         }
 
-        override fun onViewRecycled(holder: ARecyclerView.ViewHolder) {
+        override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
             super.onViewRecycled(holder)
             (holder as PdfHolder).onRecycle()
         }
@@ -215,7 +215,7 @@ class ThumbnailView(
             }
         }
 
-        inner class PdfHolder(var view: AImageView) : ARecyclerView.ViewHolder(view) {
+        inner class PdfHolder(var view: AImageView) : RecyclerView.ViewHolder(view) {
 
             @Volatile
             private var index = -1

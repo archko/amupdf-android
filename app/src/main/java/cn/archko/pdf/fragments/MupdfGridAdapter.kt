@@ -7,8 +7,8 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
-import androidx.recyclerview.awidget.ARecyclerView
-import androidx.recyclerview.awidget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.GridLayoutManager
 import com.archko.reader.pdf.cache.ImageCache
 import cn.archko.pdf.core.common.AppExecutors
 import cn.archko.pdf.core.listeners.ClickListener
@@ -20,11 +20,11 @@ import cn.archko.pdf.decode.DocDecodeService
 class MupdfGridAdapter(
     var decodeService: DocDecodeService,
     var context: Context,
-    var recyclerView: ARecyclerView,
+    var recyclerView: RecyclerView,
     private var crop: Boolean,
     var clickListener: ClickListener<View>
 ) :
-    ARecyclerView.Adapter<ARecyclerView.ViewHolder>() {
+    RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     override fun getItemCount(): Int {
         return decodeService.pageCount
@@ -38,7 +38,7 @@ class MupdfGridAdapter(
         return recyclerView.width
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ARecyclerView.ViewHolder {
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val width: Int = viewWidth()
         val view = ImageView(context)
             .apply {
@@ -49,13 +49,13 @@ class MupdfGridAdapter(
         return PdfHolder(view)
     }
 
-    override fun onBindViewHolder(viewHolder: ARecyclerView.ViewHolder, position: Int) {
+    override fun onBindViewHolder(viewHolder: RecyclerView.ViewHolder, position: Int) {
         val pdfHolder = viewHolder as PdfHolder
 
         pdfHolder.onBind(position)
     }
 
-    override fun onViewRecycled(holder: ARecyclerView.ViewHolder) {
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
         super.onViewRecycled(holder)
         (holder as PdfHolder).view.setImageBitmap(null)
     }
@@ -68,7 +68,7 @@ class MupdfGridAdapter(
         }
     }
 
-    inner class PdfHolder(internal var view: ImageView) : ARecyclerView.ViewHolder(view) {
+    inner class PdfHolder(internal var view: ImageView) : RecyclerView.ViewHolder(view) {
 
         private var index = -1
         private fun updateImage(bmp: Bitmap?) {

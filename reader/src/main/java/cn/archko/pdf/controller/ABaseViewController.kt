@@ -9,10 +9,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.RelativeLayout
 import androidx.fragment.app.FragmentActivity
-import androidx.recyclerview.awidget.ARecyclerView
-import androidx.recyclerview.awidget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
 import cn.archko.pdf.core.entity.PathConfig
 import cn.archko.pdf.core.widgets.ExtraSpaceLinearLayoutManager
+import cn.archko.pdf.core.widgets.IosRecyclerView
 import cn.archko.pdf.core.widgets.ViewerDividerItemDecoration
 import cn.archko.pdf.listeners.AViewController
 import cn.archko.pdf.listeners.OutlineListener
@@ -36,7 +37,7 @@ abstract class ABaseViewController(
 ) :
 OutlineListener, AViewController {
 
-    protected lateinit var mRecyclerView: ARecyclerView
+    protected lateinit var mRecyclerView: RecyclerView
     protected var mGestureDetector: GestureDetector? = null
     protected var scrollOrientation: Int = LinearLayoutManager.VERTICAL
     private var dividerDecoration: ViewerDividerItemDecoration? = null
@@ -56,8 +57,8 @@ OutlineListener, AViewController {
         }
     }
 
-    protected open fun createRecyclerView(): ARecyclerView {
-        return ARecyclerView(context)
+    protected open fun createRecyclerView(): RecyclerView {
+        return IosRecyclerView(context)
     }
 
     private fun initView() {
@@ -74,14 +75,14 @@ OutlineListener, AViewController {
             dividerDecoration = ViewerDividerItemDecoration(scrollOrientation).also {
                 addItemDecoration(it)
             }
-            addOnScrollListener(object : ARecyclerView.OnScrollListener() {
-                override fun onScrollStateChanged(recyclerView: ARecyclerView, newState: Int) {
-                    if (newState == ARecyclerView.SCROLL_STATE_IDLE) {
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                         updateProgress(getCurrentPos())
                     }
                 }
 
-                override fun onScrolled(recyclerView: ARecyclerView, dx: Int, dy: Int) {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 }
             })
         }

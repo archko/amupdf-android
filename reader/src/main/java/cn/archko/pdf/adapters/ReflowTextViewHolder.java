@@ -15,7 +15,7 @@ import android.widget.TextView;
 import java.util.List;
 
 import androidx.core.text.HtmlCompat;
-import androidx.recyclerview.awidget.ARecyclerView;
+import androidx.recyclerview.widget.RecyclerView;
 import cn.archko.pdf.R;
 import cn.archko.pdf.common.StyleHelper;
 import cn.archko.pdf.core.cache.ReflowViewCache;
@@ -27,7 +27,7 @@ import cn.archko.pdf.core.utils.Utils;
 /**
  * @author: archko 2019-02-21 :09:18
  */
-public class ReflowTextViewHolder extends ARecyclerView.ViewHolder {
+public class ReflowTextViewHolder extends RecyclerView.ViewHolder {
 
     public PDFTextView pageView;
 

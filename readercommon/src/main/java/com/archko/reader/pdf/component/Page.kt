@@ -19,12 +19,12 @@ import kotlin.math.round
 /**
  * 页面：
  *
- * 1. thumbnail 在当前 LOD tile 未全部就绪时作为页面底图
+ * 1. thumbnail 始终作为页面底图绘制，保证缩放/快速滚动时没有空白区域
  * 2. 当前 LOD tile 覆盖 thumbnail
  * 3. 只有发生 LOD 切换时，旧 LOD tile 才进入 fallback
  * 4. 普通平移只增加/删除当前 LOD 的可见 tile，不产生 fallback
  *
- * thumbnail 与 fallback 都只用于过渡，当前 LOD 全部就绪后不再绘制。
+ * fallback 只用于过渡，当前 LOD 全部就绪后不再绘制。
  */
 public class Page internal constructor(
     private val pageViewState: PageViewState,
@@ -1113,12 +1113,12 @@ public class Page internal constructor(
 
     /**
      * 页面最终绘制顺序：
-     *      1. thumbnail      当前 LOD 未全部就绪时的底图
+     *      1. thumbnail      整页底图，始终绘制
      *      2. fallback       只有 LOD 切换存在
      *      3. visibleTiles   当前 LOD
      *
-     * thumbnail 只在 tile 未全部 READY 时绘制，
-     * 避免 tile 已覆盖页面时每帧重复绘制整页缩略图。
+     * thumbnail 作为兜底底图始终绘制：缩放过程中当前 tile 只覆盖旧视口，
+     * 快速滚动时新 tile 尚未解码，如果此时跳过底图，未覆盖区域会直接露出白色背景。
      */
     internal fun drawTiles(canvas: Canvas) {
         if (baseRect.width <= 0f || baseRect.height <= 0f) {
@@ -1140,14 +1140,11 @@ public class Page internal constructor(
 
         // =====================================================
         // LAYER 0 Thumbnail
-        // 当前 LOD 未全部就绪时作为底图。
-        // tile 全部就绪后不再绘制，代码保留以便后续做开关。
+        // 整页底图：缩放/平移/快速滚动时保证页面始终有内容覆盖。
         // =====================================================
-        if (!allTilesReady) {
-            thumbBitmap?.let { state ->
-                if (!state.isRecycled()) {
-                    drawBitmap(canvas, state, baseRect)
-                }
+        thumbBitmap?.let { state ->
+            if (!state.isRecycled()) {
+                drawBitmap(canvas, state, baseRect)
             }
         }
 

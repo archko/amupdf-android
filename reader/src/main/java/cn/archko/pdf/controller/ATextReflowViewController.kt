@@ -5,7 +5,7 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.RelativeLayout
 import androidx.fragment.app.FragmentActivity
-import androidx.recyclerview.awidget.LinearLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import cn.archko.pdf.adapters.MuPDFReflowAdapter
 import cn.archko.pdf.core.common.Logcat
 import cn.archko.pdf.core.entity.APage

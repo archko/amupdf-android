@@ -2,8 +2,8 @@ package cn.archko.pdf.core.widgets
 
 import android.app.Activity
 import android.content.Context
-import androidx.recyclerview.awidget.LinearLayoutManager
-import androidx.recyclerview.awidget.ARecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import cn.archko.pdf.core.utils.Utils
 
 /**
@@ -12,11 +12,11 @@ import cn.archko.pdf.core.utils.Utils
 class ExtraSpaceLinearLayoutManager(private val context: Context?, orientation: Int = VERTICAL) :
     LinearLayoutManager(context, orientation, false) {
 
-    override fun getExtraLayoutSpace(state: ARecyclerView.State?): Int {
+    override fun getExtraLayoutSpace(state: RecyclerView.State?): Int {
         return Utils.getScreenHeightPixelWithOrientation(context as Activity)
     }
 
-    override fun calculateExtraLayoutSpace(state: ARecyclerView.State, extraLayoutSpace: IntArray) {
+    override fun calculateExtraLayoutSpace(state: RecyclerView.State, extraLayoutSpace: IntArray) {
         super.calculateExtraLayoutSpace(state, extraLayoutSpace)
     }
 }

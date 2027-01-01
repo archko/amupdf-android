@@ -8,8 +8,9 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
-import android.widget.OverScroller
-import androidx.recyclerview.awidget.ARecyclerView
+import androidx.recyclerview.widget.RecyclerView
+import cn.archko.pdf.core.widgets.IosOverScroller
+import cn.archko.pdf.core.widgets.IosRecyclerView
 import kotlin.math.abs
 
 /**
@@ -26,7 +27,7 @@ class PdfRecyclerView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) :
-ARecyclerView(context, attrs, defStyleAttr) {
+IosRecyclerView(context, attrs, defStyleAttr) {
 
     private val scaleGestureDetector: ScaleGestureDetector =
     ScaleGestureDetector(context, ScaleListener()).apply {
@@ -55,7 +56,7 @@ ARecyclerView(context, attrs, defStyleAttr) {
     private var mGestureCanceled = false
     private var mSuppressGestureUntilUp = false
 
-    private val mFlingScroller = OverScroller(context)
+    private val mFlingScroller = IosOverScroller(context)
     private var mFlingRunning = false
     private var mFlingLastX = 0
     private var mFlingLastY = 0
@@ -67,8 +68,8 @@ ARecyclerView(context, attrs, defStyleAttr) {
     private var mLastNativeScrollDy = 0
 
     init {
-        addOnScrollListener(object : ARecyclerView.OnScrollListener() {
-            override fun onScrolled(recyclerView: ARecyclerView, dx: Int, dy: Int) {
+        addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 if (mTrackingNativeScroll) {
                     mLastNativeScrollDy += dy
                 }

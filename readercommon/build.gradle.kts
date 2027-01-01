@@ -62,8 +62,6 @@ dependencies {
 
     api("org.jsoup:jsoup:1.22.1")
 
-    api(project(":pdf-recyclerview"))
-
     //docx to html
     api(libs.mammoth)
     //html to epub
