@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.pdf.PdfDocument
+import android.os.Build
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -231,6 +232,15 @@ object PDFCreaterHelper {
         result.add(file.absolutePath)
     }
 
+    @Suppress("DEPRECATION")
+    private fun createBitmapRegionDecoder(path: String): BitmapRegionDecoder {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            BitmapRegionDecoder.newInstance(path)
+        } else {
+            BitmapRegionDecoder.newInstance(path, true)
+        }
+    }
+
     private fun splitImages(
         result: ArrayList<String>,
         path: String,
@@ -241,7 +251,7 @@ object PDFCreaterHelper {
         val right = 0 + width
         var bottom = PAPER_HEIGHT
 
-        val decoder = BitmapRegionDecoder.newInstance(path, true)
+        val decoder = createBitmapRegionDecoder(path)
 
         while (bottom < height) {
             val rect = android.graphics.Rect()
@@ -666,7 +676,7 @@ object PDFCreaterHelper {
 
         var index = 0
         for (path in imagePaths) {
-            createImagePage(context, parent, pdfDocument, PDF_PAGE_WIDTH.toInt(), index, path)
+            createImagePage(context, parent, pdfDocument, PDF_PAGE_WIDTH, index, path)
             index++
         }
         return savePdf(pdfPath, pdfDocument)

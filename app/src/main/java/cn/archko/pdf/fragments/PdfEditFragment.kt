@@ -1,6 +1,6 @@
 package cn.archko.pdf.fragments
 
-import android.app.ProgressDialog
+import cn.archko.pdf.widgets.AppProgressDialog
 import android.content.res.Configuration
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -44,7 +44,7 @@ import com.archko.reader.pdf.decoder.PdfDecoder
 class PdfEditFragment : DialogFragment(R.layout.fragment_pdf_edit) {
 
     private lateinit var binding: FragmentPdfEditBinding
-    protected lateinit var progressDialog: ProgressDialog
+    protected lateinit var progressDialog: AppProgressDialog
     private var pdfEditViewModel = PDFEditViewModel()
     private var decodeService: DocDecodeService? = null
 
@@ -64,7 +64,7 @@ class PdfEditFragment : DialogFragment(R.layout.fragment_pdf_edit) {
         var themeId = cn.archko.pdf.R.style.AppTheme
         setStyle(STYLE_NO_TITLE, themeId)
 
-        progressDialog = ProgressDialog(activity)
+        progressDialog = AppProgressDialog(requireContext())
         progressDialog.setMessage("Waiting...")
     }
 

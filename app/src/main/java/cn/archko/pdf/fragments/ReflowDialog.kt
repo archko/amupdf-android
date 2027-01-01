@@ -8,6 +8,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.ImageView
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import cn.archko.mupdf.R
@@ -44,7 +45,11 @@ class ReflowDialog(
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window!!.setBackgroundDrawable(ColorDrawable(context.resources.getColor(cn.archko.pdf.R.color.dialog_background)))
+        window!!.setBackgroundDrawable(
+            ColorDrawable(
+                ContextCompat.getColor(context, cn.archko.pdf.R.color.dialog_background)
+            )
+        )
         window!!.setLayout(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT

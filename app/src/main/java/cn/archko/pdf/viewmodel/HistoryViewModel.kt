@@ -60,6 +60,7 @@ class HistoryViewModel : ViewModel() {
         curPage = 0
     }
 
+    @Suppress("UNCHECKED_CAST")
     fun loadFiles(page: Int, showExtension: Boolean) =
         viewModelScope.launch {
             val args = withContext(Dispatchers.IO) {
@@ -69,13 +70,13 @@ class HistoryViewModel : ViewModel() {
                     PAGE_SIZE
                 )
 
-                Logcat.d("loadFiles:$page, $curPage, total:$totalCount, ${progresses?.size}")
+                Logcat.d("loadFiles:$page, $curPage, total:$totalCount, ${progresses.size}")
 
                 val entryList = ArrayList<FileBean>()
 
                 var entry: FileBean
                 val path = Environment.getExternalStorageDirectory().path
-                progresses?.map {
+                progresses.map {
                     entry = FileBean(it, FileBean.RECENT, path + "/" + it.path)
                     entryList.add(entry)
                 }
@@ -84,7 +85,7 @@ class HistoryViewModel : ViewModel() {
                 if (page > 0) {
                     nList.addAll(list)
                 }
-                if ((progresses?.size ?: 0) > 0) {
+                if (progresses.size > 0) {
                     curPage++
                 }
                 nList.addAll(entryList)
@@ -97,6 +98,7 @@ class HistoryViewModel : ViewModel() {
             }
         }
 
+    @Suppress("UNCHECKED_CAST")
     fun updateItem(book: FileBean) =
         viewModelScope.launch {
             val args = withContext(Dispatchers.IO) {
@@ -139,10 +141,8 @@ class HistoryViewModel : ViewModel() {
                     val ja = JSONArray()
                     root.put("root", ja)
                     root.put("name", name)
-                    list?.run {
-                        for (progress in list) {
-                            BookProgressParser.addProgressToJson(progress, ja)
-                        }
+                    for (progress in list) {
+                        BookProgressParser.addProgressToJson(progress, ja)
                     }
                     val dir = FileUtils.getStorageDir("amupdf")
                     if (dir != null && dir.exists()) {
@@ -233,6 +233,7 @@ class HistoryViewModel : ViewModel() {
         }
     }
 
+    @Suppress("UNCHECKED_CAST")
     fun removeRecentAndClearCache(absolutePath: String) {
         viewModelScope.launch {
             val args = withContext(Dispatchers.IO) {

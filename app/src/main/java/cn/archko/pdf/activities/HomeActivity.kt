@@ -382,7 +382,11 @@ open class HomeActivity : AnalysticActivity(), OnPermissionGranted {
             }
 
             val info = mTabs[position]
-            val fragment = Fragment.instantiate(mContext, info.clss.name, info.args)
+            val fragment = supportFragmentManager.fragmentFactory.instantiate(
+                mContext.classLoader,
+                info.clss.name
+            )
+            fragment.arguments = info.args
             mFragmentArray.put(position, WeakReference(fragment))
             return fragment
         }

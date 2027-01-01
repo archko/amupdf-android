@@ -2,7 +2,7 @@ package cn.archko.pdf.fragments
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.ProgressDialog
+import cn.archko.pdf.widgets.AppProgressDialog
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
 class ConvertToEpubFragment : DialogFragment(R.layout.fragment_convert_to_epub) {
 
     private lateinit var binding: FragmentConvertToEpubBinding
-    protected lateinit var progressDialog: ProgressDialog
+    protected lateinit var progressDialog: AppProgressDialog
 
     private var mDataListener: DataListener? = null
     private lateinit var adapter: BaseRecyclerListAdapter<String>
@@ -63,7 +63,7 @@ class ConvertToEpubFragment : DialogFragment(R.layout.fragment_convert_to_epub) 
         var themeId = cn.archko.pdf.R.style.AppTheme
         setStyle(STYLE_NO_TITLE, themeId)
 
-        progressDialog = ProgressDialog(activity)
+        progressDialog = AppProgressDialog(requireContext())
         progressDialog.setMessage("Waiting...")
     }
 

@@ -1,7 +1,7 @@
 package cn.archko.pdf.fragments
 
 import android.app.Activity
-import android.app.ProgressDialog
+import cn.archko.pdf.widgets.AppProgressDialog
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -44,7 +44,7 @@ import java.util.Collections
 class PdfCreationFragment : DialogFragment(R.layout.fragment_create_pdf) {
 
     private lateinit var binding: FragmentCreatePdfBinding
-    protected lateinit var progressDialog: ProgressDialog
+    protected lateinit var progressDialog: AppProgressDialog
 
     private var mDataListener: DataListener? = null
     private lateinit var adapter: BaseRecyclerAdapter<File>
@@ -63,7 +63,7 @@ class PdfCreationFragment : DialogFragment(R.layout.fragment_create_pdf) {
         var themeId = cn.archko.pdf.R.style.AppTheme
         setStyle(STYLE_NO_TITLE, themeId)
 
-        progressDialog = ProgressDialog(activity)
+        progressDialog = AppProgressDialog(requireContext())
         progressDialog.setMessage("Waiting...")
     }
 

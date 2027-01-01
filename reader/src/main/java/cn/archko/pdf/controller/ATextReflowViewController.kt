@@ -117,7 +117,7 @@ class ATextReflowViewController(
         val pageOffset = getSavedPageOffset()
         if (pos > 0 || pageOffset > 0) {
             val layoutManager = mRecyclerView.layoutManager as LinearLayoutManager
-            layoutManager!!.scrollToPositionWithOffset(pos, -pageOffset)
+            layoutManager.scrollToPositionWithOffset(pos, -pageOffset)
             val vto: ViewTreeObserver = mRecyclerView.viewTreeObserver
             vto.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
                 override fun onGlobalLayout() {

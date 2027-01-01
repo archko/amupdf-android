@@ -83,6 +83,7 @@ class FavoriteFragment : BrowserFragment() {
         favoriteViewModel.loadFavorities(favoriteViewModel.curPage, showExtension)
     }
 
+    @Suppress("UNCHECKED_CAST")
     private fun updateHistoryBeans(args: Array<Any?>) {
         val totalCount = args[0] as Int
         val entryList = args[1] as ArrayList<FileBean>

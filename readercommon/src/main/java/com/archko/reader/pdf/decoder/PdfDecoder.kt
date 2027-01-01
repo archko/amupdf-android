@@ -411,9 +411,9 @@ public class PdfDecoder(
     private fun layoutDocument(doc: Document, fontSize: Float) {
         val docPath = documentInfo.path ?: documentInfo.uri ?: ""
         val w: Float =
-            Utils.getScreenWidthPixelWithOrientation(PdfApp.app as Context).toFloat()
+            Utils.getScreenWidthPixelWithOrientation(PdfApp.app).toFloat()
         val h: Float =
-            Utils.getScreenHeightPixelWithOrientation(PdfApp.app as Context).toFloat()
+            Utils.getScreenHeightPixelWithOrientation(PdfApp.app).toFloat()
         System.out.printf(
             "width:%s, height:%s, font:%s, open:%s\n",
             w,

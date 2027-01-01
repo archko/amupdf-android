@@ -12,6 +12,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.annotation.ColorInt
 import androidx.annotation.ColorRes
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -38,19 +39,15 @@ object StatusBarHelper {
     }
 
     fun hideStatusBar(window: Window) {
-        val attrs = window.attributes
-        attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN.inv()
-        attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_FULLSCREEN
-        window.attributes = attrs
-        // NavigatiobBar透明切盖在内容上面
-//            window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.hide(WindowInsetsCompat.Type.statusBars())
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
     fun showStatusBar(window: Window) {
-        val attrs = window.attributes
-        attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_FULLSCREEN.inv()
-        attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN
-        window.attributes = attrs
+        WindowCompat.getInsetsController(window, window.decorView)
+            .show(WindowInsetsCompat.Type.statusBars())
     }
 
     /**
@@ -103,9 +100,9 @@ object StatusBarHelper {
              * 通过反射机制获取StatusBar高度
              */
             val clazz = Class.forName("com.android.internal.R\$dimen")
-            val obj = clazz.newInstance()
+            val obj: Any = clazz.getDeclaredConstructor().newInstance()
             val field = clazz.getField("status_bar_height")
-            val height = field[obj].toString().toInt()
+            val height = field[obj]?.toString()?.toInt() ?: 0
             /**
              * 设置StatusBar高度
              */
@@ -147,28 +144,22 @@ object StatusBarHelper {
      * @param activity
      * @param statusBarColor 状态栏的颜色
      */
+    @Suppress("DEPRECATION")
     fun setBackgroundColor(activity: Activity, @ColorInt statusBarColor: Int) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) { //5.0及以上
-            val option = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            val decorView = activity.window.decorView
-            decorView.systemUiVisibility = option
-            activity.window.statusBarColor = statusBarColor
-        }
+        val window = activity.window
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = statusBarColor
     }
 
+    @Suppress("DEPRECATION")
     fun setBackgroundColor(window: Window, @ColorInt statusBarColor: Int) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) { //5.0及以上
-            val option = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            val decorView = window.decorView
-            decorView.systemUiVisibility = option
-            window.statusBarColor = statusBarColor
-        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = statusBarColor
     }
 
+    @Suppress("DEPRECATION")
     fun setColorRes(activity: Activity, @ColorRes statusBarColor: Int) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            activity.window.statusBarColor = activity.resources.getColor(statusBarColor)
-        }
+        activity.window.statusBarColor = ContextCompat.getColor(activity, statusBarColor)
     }
 
     /**
@@ -177,6 +168,7 @@ object StatusBarHelper {
      * @param activity    当前的页面
      * @param statusColor 状态栏的颜色值
      */
+    @Suppress("DEPRECATION")
     fun setStatusBarColor(activity: Activity, statusColor: Int) {
         val window = activity.window
         //取消状态栏透明
@@ -186,12 +178,8 @@ object StatusBarHelper {
         //设置状态栏颜色
         window.statusBarColor = statusColor
         // 如果亮色，设置状态栏文字为黑色
-        if (isLightColor(statusColor)) {
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        } else {
-            //设置系统状态栏处于可见状态
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
-        }
+        WindowCompat.getInsetsController(window, window.decorView)
+            .isAppearanceLightStatusBars = isLightColor(statusColor)
         //让view不根据系统窗口来调整自己的布局
         val mContentView = window.findViewById<View>(Window.ID_ANDROID_CONTENT) as ViewGroup
         val mChildView = mContentView.getChildAt(0)
@@ -215,15 +203,17 @@ object StatusBarHelper {
         get() {}
 
     fun setTextAndIconDark(activity: Activity) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            activity.window.decorView.systemUiVisibility =
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        }
+        val window = activity.window
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView)
+            .isAppearanceLightStatusBars = true
     }
 
     fun setTextAndIconLight(activity: Activity) {
-        activity.window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        val window = activity.window
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView)
+            .isAppearanceLightStatusBars = false
     }
 
     /**
@@ -231,6 +221,7 @@ object StatusBarHelper {
      *
      * @param window
      */
+    @Suppress("DEPRECATION")
     fun setStatusBarImmerse(window: Window) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
@@ -249,10 +240,8 @@ object StatusBarHelper {
      * @param isLight true,则字体是黑色的,false则白色
      */
     fun setImmerseBarAppearance(window: Window, isLight: Boolean) {
-        val controller = ViewCompat.getWindowInsetsController(window.decorView)
-        if (null != controller) {
-            controller.isAppearanceLightStatusBars = isLight
-            controller.isAppearanceLightNavigationBars = isLight
-        }
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = isLight
+        controller.isAppearanceLightNavigationBars = isLight
     }
 }

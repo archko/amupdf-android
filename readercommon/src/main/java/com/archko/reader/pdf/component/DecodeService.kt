@@ -118,7 +118,7 @@ public class DecodeService(
                     pendingJobs.remove(task.key)
                 }
             }
-            task.callback?.onFinish(task.pageIndex)
+            task.callback.onFinish(task.pageIndex)
             return
         }
 

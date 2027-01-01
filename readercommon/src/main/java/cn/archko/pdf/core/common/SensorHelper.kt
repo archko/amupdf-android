@@ -6,7 +6,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.tencent.mmkv.MMKV
@@ -38,11 +37,11 @@ class SensorHelper(private val activity: ComponentActivity) {
                 return
             }
             if (sq1 > 3 * (sq0 + sq2)) {
-                if (gravity[1] > 4) setOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) else if (gravity[1] < -4 && Build.VERSION.SDK.toInt() >= 9) setOrientation(
+                if (gravity[1] > 4) setOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) else if (gravity[1] < -4) setOrientation(
                     ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
                 )
             } else if (sq0 > 3 * (sq1 + sq2)) {
-                if (gravity[0] > 4) setOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) else if (gravity[0] < -4 && Build.VERSION.SDK.toInt() >= 9) setOrientation(
+                if (gravity[0] > 4) setOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) else if (gravity[0] < -4) setOrientation(
                     ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
                 )
             }

@@ -79,10 +79,8 @@ class BackupViewModel : ViewModel() {
             val ja = JSONArray()
             root.put("root", ja)
             //root.put("name", name)
-            list?.run {
-                for (progress in list) {
-                    BookProgressParser.addProgressToJson(progress, ja)
-                }
+            for (progress in list) {
+                BookProgressParser.addProgressToJson(progress, ja)
             }
             val content = root.toString()
             Logcat.d("backupToWebdav.content:$content")

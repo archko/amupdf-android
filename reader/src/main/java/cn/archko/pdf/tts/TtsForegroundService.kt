@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import cn.archko.pdf.core.common.Logcat
 import cn.archko.pdf.core.entity.ReflowBean
 import java.util.Locale
@@ -115,11 +116,7 @@ class TtsForegroundService : Service(), TextToSpeech.OnInitListener {
 
     private fun stopForegroundIfNeeded() {
         if (isForegroundStarted) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            } else {
-                stopForeground(true)
-            }
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             isForegroundStarted = false
             Logcat.d(TAG, "stopForeground")
         }
@@ -161,6 +158,7 @@ class TtsForegroundService : Service(), TextToSpeech.OnInitListener {
                 playNext()
             }
 
+            @Suppress("OVERRIDE_DEPRECATION")
             override fun onError(utteranceId: String?) {
                 Logcat.d(TAG, "onError: $utteranceId, stopping and clearing queue")
                 // 朗读失败，则停止并且清空

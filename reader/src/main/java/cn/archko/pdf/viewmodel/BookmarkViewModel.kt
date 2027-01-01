@@ -42,7 +42,7 @@ public class BookmarkViewModel : ViewModel() {
     public fun loadBookmarks(path: String) {
         viewModelScope.launch {
             val name = path.getFileName()
-            val bookmarks = Graph.database?.bookmarkDao()?.getBookmarksByPath(name) ?: emptyList()
+            val bookmarks = Graph.database.bookmarkDao().getBookmarksByPath(name)
             _currentPathBookmarks.value = bookmarks
             println("BookmarkViewModel.loadBookmarks: name=$name, count=${bookmarks.size}")
         }
@@ -69,7 +69,7 @@ public class BookmarkViewModel : ViewModel() {
                 color = color,
                 scrollY = scrollY
             )
-            Graph.database?.bookmarkDao()?.insertBookmark(bookmark)
+            Graph.database.bookmarkDao().insertBookmark(bookmark)
             println("BookmarkViewModel.addBookmark: $bookmark")
             
             // 重新加载当前文档的书签
@@ -83,7 +83,7 @@ public class BookmarkViewModel : ViewModel() {
     public fun updateBookmark(bookmark: ABookmark) {
         viewModelScope.launch {
             bookmark.updateAt = System.currentTimeMillis()
-            Graph.database?.bookmarkDao()?.updateBookmark(bookmark)
+            Graph.database.bookmarkDao().updateBookmark(bookmark)
             println("BookmarkViewModel.updateBookmark: $bookmark")
             
             // 重新加载当前文档的书签
@@ -96,7 +96,7 @@ public class BookmarkViewModel : ViewModel() {
      */
     public fun deleteBookmark(bookmark: ABookmark) {
         viewModelScope.launch {
-            Graph.database?.bookmarkDao()?.deleteBookmark(bookmark)
+            Graph.database.bookmarkDao().deleteBookmark(bookmark)
             println("BookmarkViewModel.deleteBookmark: $bookmark")
             
             // 重新加载当前文档的书签
@@ -109,7 +109,7 @@ public class BookmarkViewModel : ViewModel() {
      */
     public suspend fun hasBookmarkAtPage(path: String, pageIndex: Int): Boolean {
         val name = path.getFileName()
-        return Graph.database?.bookmarkDao()?.getBookmarkByPageAndPath(name, pageIndex) != null
+        return Graph.database.bookmarkDao().getBookmarkByPageAndPath(name, pageIndex) != null
     }
 
     /**
@@ -117,7 +117,7 @@ public class BookmarkViewModel : ViewModel() {
      */
     public suspend fun getBookmarkAtPage(path: String, pageIndex: Int): ABookmark? {
         val name = path.getFileName()
-        return Graph.database?.bookmarkDao()?.getBookmarkByPageAndPath(name, pageIndex)
+        return Graph.database.bookmarkDao().getBookmarkByPageAndPath(name, pageIndex)
     }
 
     /**
@@ -125,7 +125,7 @@ public class BookmarkViewModel : ViewModel() {
      */
     public fun loadAllBookmarks() {
         viewModelScope.launch {
-            val bookmarks = Graph.database?.bookmarkDao()?.getAllBookmarks() ?: emptyList()
+            val bookmarks = Graph.database.bookmarkDao().getAllBookmarks()
             _bookmarkList.value = bookmarks
             println("BookmarkViewModel.loadAllBookmarks: count=${bookmarks.size}")
         }
@@ -141,7 +141,7 @@ public class BookmarkViewModel : ViewModel() {
     public fun loadStats(path: String) {
         viewModelScope.launch {
             val name = path.getFileName()
-            val stats = Graph.database?.readingStatsDao()?.getStatsByPath(name)
+            val stats = Graph.database.readingStatsDao().getStatsByPath(name)
             _currentStats.value = stats
             println("BookmarkViewModel.loadStats: name=$name, stats=$stats")
         }
@@ -159,7 +159,7 @@ public class BookmarkViewModel : ViewModel() {
     ) {
         viewModelScope.launch {
             val name = path.getFileName()
-            val stats = Graph.database?.readingStatsDao()?.getStatsByPath(name)
+            val stats = Graph.database.readingStatsDao().getStatsByPath(name)
             if (stats != null) {
                 // 临时更新当前显示的统计数据（不保存到数据库）
                 val updatedStats = stats.copy().apply {
@@ -189,11 +189,11 @@ public class BookmarkViewModel : ViewModel() {
      */
     public suspend fun startSession(path: String, totalPages: Int) {
         val name = path.getFileName()
-        val stats = Graph.database?.readingStatsDao()?.getStatsByPath(name)
+        val stats = Graph.database.readingStatsDao().getStatsByPath(name)
         if (stats == null) {
             // 首次阅读，创建新记录
             val newStats = ReadingStats(name, totalPages)
-            Graph.database?.readingStatsDao()?.insertStats(newStats)
+            Graph.database.readingStatsDao().insertStats(newStats)
             _currentStats.value = newStats
             println("BookmarkViewModel.startSession: 创建新统计记录 $newStats")
         } else {
@@ -213,7 +213,7 @@ public class BookmarkViewModel : ViewModel() {
     ) {
         viewModelScope.launch {
             val name = path.getFileName()
-            val stats = Graph.database?.readingStatsDao()?.getStatsByPath(name) ?: return@launch
+            val stats = Graph.database.readingStatsDao().getStatsByPath(name) ?: return@launch
 
             val currentDate = getCurrentDate()
             val isNewDay = stats.lastSessionDate != currentDate
@@ -244,7 +244,7 @@ public class BookmarkViewModel : ViewModel() {
                 this.bookmarkCount = bookmarkCount
             }
 
-            Graph.database?.readingStatsDao()?.updateStats(stats)
+            Graph.database.readingStatsDao().updateStats(stats)
             _currentStats.value = stats
             println("BookmarkViewModel.endSession: 更新统计 $stats")
         }
@@ -254,7 +254,7 @@ public class BookmarkViewModel : ViewModel() {
      * 获取总阅读时长
      */
     public suspend fun getTotalReadingTime(): Long {
-        return Graph.database?.readingStatsDao()?.getTotalReadingTime() ?: 0L
+        return Graph.database.readingStatsDao().getTotalReadingTime() ?: 0L
     }
 
     private fun getCurrentDate(): String {

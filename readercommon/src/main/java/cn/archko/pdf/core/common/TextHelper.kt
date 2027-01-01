@@ -29,9 +29,9 @@ object TextHelper {
             var temp: String?
             while (bufferedReader.readLine().also { temp = it } != null) {
                 temp = temp?.trimIndent()
-                if (null != temp && temp!!.length > READ_CHAR_COUNT + 40) {
+                if (null != temp && temp.length > READ_CHAR_COUNT + 40) {
                     //如果一行大于READ_CHAR_COUNT个字符,就应该把这一行按READ_CHAR_COUNT一个字符换行.
-                    line = addLargeLine(temp!!, reflowBeans, line)
+                    line = addLargeLine(temp, reflowBeans, line)
                 } else {
                     if (countPerLine < READ_LINE) {
                         sb.append(temp)

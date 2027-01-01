@@ -17,6 +17,7 @@ import com.google.android.material.appbar.MaterialToolbar
 /**
  * @author: archko 2018/12/16 :9:43
  */
+@Suppress("DEPRECATION")
 class AboutActivity : AnalysticActivity() {
 
     private lateinit var browserTabHost: TabHost

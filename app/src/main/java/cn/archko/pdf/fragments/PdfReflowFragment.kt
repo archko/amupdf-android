@@ -1,7 +1,7 @@
 package cn.archko.pdf.core.ui
 
 import android.app.Activity
-import android.app.ProgressDialog
+import cn.archko.pdf.widgets.AppProgressDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -41,7 +41,7 @@ import com.archko.reader.pdf.decoder.DecoderFactory
 class PdfReflowFragment : DialogFragment(R.layout.fragment_reflow_pdf) {
 
     private lateinit var binding: FragmentReflowPdfBinding
-    protected lateinit var progressDialog: ProgressDialog
+    protected lateinit var progressDialog: AppProgressDialog
     private var pdfEditViewModel = PDFEditViewModel()
     private var pdfPath: String? = null
     private var decodeService: DocDecodeService? = null
@@ -61,7 +61,7 @@ class PdfReflowFragment : DialogFragment(R.layout.fragment_reflow_pdf) {
         var themeId = cn.archko.pdf.R.style.AppTheme
         setStyle(DialogFragment.STYLE_NO_TITLE, themeId)
 
-        progressDialog = ProgressDialog(activity)
+        progressDialog = AppProgressDialog(requireContext())
         progressDialog.setMessage("Waiting...")
     }
 

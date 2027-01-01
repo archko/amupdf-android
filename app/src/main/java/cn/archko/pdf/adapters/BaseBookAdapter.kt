@@ -40,7 +40,7 @@ open class BaseBookAdapter(
         mInflater = context.getSystemService(Context.LAYOUT_INFLATER_SERVICE) as LayoutInflater
         val screenHeight: Int = Utils.getScreenHeightPixelWithOrientation(context)
         val screenWidth: Int = Utils.getScreenWidthPixelWithOrientation(context)
-        val margin = Utils.dipToPixel(12f).toInt()
+        val margin = Utils.dipToPixel(12f)
         var h: Int = (screenHeight - margin) / 3
         var w: Int = (screenWidth - margin) / 3
         if (h < w) {

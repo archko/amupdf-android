@@ -32,6 +32,7 @@ class FavoriteViewModel : ViewModel() {
         curPage = 0
     }
 
+    @Suppress("UNCHECKED_CAST")
     fun loadFavorities(page: Int, showExtension: Boolean) =
         viewModelScope.launch {
             val args = withContext(Dispatchers.IO) {
@@ -44,14 +45,14 @@ class FavoriteViewModel : ViewModel() {
                     "1"
                 )
 
-                Logcat.d("loadFavorities:$page, $curPage, total:$totalCount, ${progresses?.size}")
+                Logcat.d("loadFavorities:$page, $curPage, total:$totalCount, ${progresses.size}")
 
                 val entryList = ArrayList<FileBean>()
 
                 var entry: FileBean
                 var file: File
                 val path = Environment.getExternalStorageDirectory().path
-                progresses?.map {
+                progresses.map {
                     file = File(path + "/" + it.path)
                     entry = FileBean(FileBean.FAVORITE, file, showExtension)
                     entry.bookProgress = it
@@ -62,7 +63,7 @@ class FavoriteViewModel : ViewModel() {
                 if (page > 0) {
                     nList.addAll(list)
                 }
-                if ((progresses?.size ?: 0) > 0) {
+                if (progresses.size > 0) {
                     curPage++
                 }
                 nList.addAll(entryList)

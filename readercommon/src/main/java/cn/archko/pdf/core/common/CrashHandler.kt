@@ -15,7 +15,7 @@ import java.io.StringWriter
 import java.io.Writer
 
 class CrashHandler : Thread.UncaughtExceptionHandler {
-    private val defaultUEH: Thread.UncaughtExceptionHandler
+    private val defaultUEH: Thread.UncaughtExceptionHandler?
     override fun uncaughtException(thread: Thread, ex: Throwable) {
         val result: Writer = StringWriter()
         val printWriter = PrintWriter(result)
@@ -43,7 +43,7 @@ class CrashHandler : Thread.UncaughtExceptionHandler {
             writeLog(stacktrace, "$sdcardPath/m_crash")
             writeLogcat("$sdcardPath/m_logcat")
         }
-        defaultUEH.uncaughtException(thread, ex)
+        defaultUEH?.uncaughtException(thread, ex)
     }
 
     private fun writeLog(log: String, name: String) {

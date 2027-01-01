@@ -75,7 +75,7 @@ class ThumbnailView(
             val doc = service.open(docPath, true)
             AppExecutors.instance.mainThread().execute {
                 isLoading = false
-                if (released || null == doc) {
+                if (released) {
                     service.recycle()
                     if (!released) {
                         Toast.makeText(context, "open file error", Toast.LENGTH_SHORT).show()
@@ -293,8 +293,8 @@ class ThumbnailView(
                             }
                         }
 
-                        override fun shouldRender(pageNumber: Int, param: Boolean): Boolean {
-                            return index == pageNumber && token == bindToken
+                        override fun shouldRender(index: Int, param: Boolean): Boolean {
+                            return this@PdfHolder.index == index && token == bindToken
                         }
                     }
 

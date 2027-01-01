@@ -6,7 +6,6 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.Window
-import android.view.WindowManager
 import cn.archko.pdf.core.common.StatusBarHelper
 import cn.archko.pdf.fragments.PdfEditFragment
 
@@ -23,10 +22,7 @@ class EditActivity : AnalysticActivity() {
         StatusBarHelper.hideSystemUI(this)
         StatusBarHelper.setImmerseBarAppearance(window, true)
         window.requestFeature(Window.FEATURE_NO_TITLE)
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_FULLSCREEN,
-            WindowManager.LayoutParams.FLAG_FULLSCREEN
-        )
+        StatusBarHelper.setFullScreenFlag(window, true)
 
         val path = intent.getStringExtra("path")
         if (TextUtils.isEmpty(path)) {

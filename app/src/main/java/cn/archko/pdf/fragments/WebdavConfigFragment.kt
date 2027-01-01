@@ -1,7 +1,7 @@
 package cn.archko.pdf.fragments
 
 //import com.umeng.analytics.MobclickAgent
-import android.app.ProgressDialog
+import cn.archko.pdf.widgets.AppProgressDialog
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.LayoutInflater
@@ -27,14 +27,14 @@ open class WebdavConfigFragment : DialogFragment() {
 
     private lateinit var binding: FragmentWebdavConfigBinding
     private lateinit var backupViewModel: BackupViewModel
-    private lateinit var progressDialog: ProgressDialog
+    private lateinit var progressDialog: AppProgressDialog
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         var themeId = R.style.AppTheme
         setStyle(STYLE_NO_TITLE, themeId)
         backupViewModel = BackupViewModel()
-        progressDialog = ProgressDialog(activity)
+        progressDialog = AppProgressDialog(requireContext())
         progressDialog.setTitle("Waiting...")
         progressDialog.setMessage("Waiting...")
     }

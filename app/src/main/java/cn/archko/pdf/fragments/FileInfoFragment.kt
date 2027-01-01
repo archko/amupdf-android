@@ -11,6 +11,7 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.os.BundleCompat
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 /**
  * @author: archko 2016/1/16 :14:34
@@ -87,7 +89,7 @@ class FileInfoFragment : DialogFragment() {
     override fun setArguments(args: Bundle?) {
         super.setArguments(args)
         if (null != args) {
-            mEntry = args.getSerializable(FILE_LIST_ENTRY) as FileBean
+            mEntry = BundleCompat.getSerializable(args, FILE_LIST_ENTRY, FileBean::class.java)
             bookProgress = mEntry!!.bookProgress
         }
     }
@@ -99,7 +101,7 @@ class FileInfoFragment : DialogFragment() {
     ): View {
         dialog?.apply {
             window!!.setBackgroundDrawable(androidx.core.content.ContextCompat.getDrawable(requireContext(), cn.archko.pdf.R.drawable.dialog_background))
-            window!!.decorView?.elevation = 16f // 16dp 的阴影深度，可根据需要调整
+            window!!.decorView.elevation = 16f // 16dp 的阴影深度，可根据需要调整
             val lp: WindowManager.LayoutParams = window!!.attributes
             lp.dimAmount = 0.5f 
             lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
@@ -208,7 +210,7 @@ class FileInfoFragment : DialogFragment() {
             var text = DateUtils.formatTime(progress.firstTimestampe, DateUtils.TIME_FORMAT_TWO)
             val percent = progress.page * 100f / progress.pageCount
             val b = BigDecimal(percent.toDouble())
-            text += "       " + b.setScale(2, BigDecimal.ROUND_HALF_UP).toFloat() + "%"
+            text += "       " + b.setScale(2, RoundingMode.HALF_UP).toFloat() + "%"
             mLastRead.text = text
             mProgressBar.max = progress.pageCount
             mProgressBar.progress = progress.page

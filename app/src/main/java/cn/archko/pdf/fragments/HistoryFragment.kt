@@ -1,6 +1,6 @@
 package cn.archko.pdf.fragments
 
-import android.app.ProgressDialog
+import cn.archko.pdf.widgets.AppProgressDialog
 import android.content.Context
 import android.os.Bundle
 import android.text.TextUtils
@@ -61,7 +61,7 @@ class HistoryFragment : BrowserFragment() {
     private lateinit var mListMoreView: ListMoreView
     private var mStyle: Int = STYLE_LIST
 
-    private lateinit var progressDialog: ProgressDialog
+    private lateinit var progressDialog: AppProgressDialog
 
     protected lateinit var historyViewModel: HistoryViewModel
     protected lateinit var backupViewModel: BackupViewModel
@@ -82,7 +82,7 @@ class HistoryFragment : BrowserFragment() {
         historyViewModel = HistoryViewModel()
         backupViewModel = BackupViewModel()
 
-        progressDialog = ProgressDialog(activity)
+        progressDialog = AppProgressDialog(requireContext())
         progressDialog.setTitle("Waiting...")
         progressDialog.setMessage("Waiting...")
     }
@@ -131,8 +131,8 @@ class HistoryFragment : BrowserFragment() {
             }
         }
         if (book != null) {
-            FetcherUtils.invalidateCover(requireContext(), book!!.file?.absolutePath)
-            historyViewModel.updateItem(book!!)
+            FetcherUtils.invalidateCover(requireContext(), book.file?.absolutePath)
+            historyViewModel.updateItem(book)
         } else {
             onRefresh()
         }
@@ -280,7 +280,7 @@ class HistoryFragment : BrowserFragment() {
         val view = super.onCreateView(inflater, container, savedInstanceState)
 
         this.pathTextView.visibility = View.GONE
-        recyclerView.setOnScrollListener(onScrollListener)
+        recyclerView.addOnScrollListener(onScrollListener)
         mListMoreView = ListMoreView(recyclerView)
 
         addDecoration()
@@ -471,6 +471,7 @@ class HistoryFragment : BrowserFragment() {
         }
     }
 
+    @Suppress("UNCHECKED_CAST")
     private fun updateHistoryBeans(args: Array<Any>) {
         val totalCount = args[0] as Int
         val entryList = args[1] as ArrayList<FileBean>

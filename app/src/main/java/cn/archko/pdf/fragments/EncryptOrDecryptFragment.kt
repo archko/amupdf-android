@@ -1,7 +1,7 @@
 package cn.archko.pdf.fragments
 
 import android.app.Activity
-import android.app.ProgressDialog
+import cn.archko.pdf.widgets.AppProgressDialog
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -32,7 +32,7 @@ import java.io.File
 class EncryptOrDecryptFragment : DialogFragment(R.layout.fragment_encrypt_decrypt) {
 
     private lateinit var binding: FragmentEncryptDecryptBinding
-    protected lateinit var progressDialog: ProgressDialog
+    protected lateinit var progressDialog: AppProgressDialog
 
     private var mDataListener: DataListener? = null
     private var bookPath: String? = null
@@ -46,7 +46,7 @@ class EncryptOrDecryptFragment : DialogFragment(R.layout.fragment_encrypt_decryp
         var themeId = cn.archko.pdf.R.style.AppTheme
         setStyle(STYLE_NO_TITLE, themeId)
 
-        progressDialog = ProgressDialog(activity)
+        progressDialog = AppProgressDialog(requireContext())
         progressDialog.setMessage(getString(R.string.waiting))
     }
 
@@ -101,15 +101,16 @@ class EncryptOrDecryptFragment : DialogFragment(R.layout.fragment_encrypt_decryp
     }
 
     private fun showInfo() {
-        if (bookPath != null) {
-            val file = File(bookPath)
+        val path = bookPath ?: return
+        if (path.isNotEmpty()) {
+            val file = File(path)
             val fileInfo = StringBuilder()
-            fileInfo.append(getString(R.string.encrypt_decrypt_file_path, bookPath))
+            fileInfo.append(getString(R.string.encrypt_decrypt_file_path, path))
             fileInfo.append("\n").append(getString(R.string.encrypt_decrypt_file_size, file.length().toString()))
             fileInfo.append("\n").append(getString(R.string.encrypt_decrypt_file_name, file.name))
             
             try {
-                val document = Document.openDocument(bookPath)
+                val document = Document.openDocument(path)
                 try {
                     val pageCount = document.countPages()
                     fileInfo.append("\n").append(getString(R.string.encrypt_decrypt_page_count, pageCount.toString()))
@@ -190,7 +191,8 @@ class EncryptOrDecryptFragment : DialogFragment(R.layout.fragment_encrypt_decryp
     }
 
     private fun encrypt() {
-        if (bookPath.isNullOrEmpty()) {
+        val path = bookPath
+        if (path.isNullOrEmpty()) {
             Toast.makeText(activity, R.string.encrypt_decrypt_select_pdf_first, Toast.LENGTH_SHORT).show()
             return
         }
@@ -201,14 +203,14 @@ class EncryptOrDecryptFragment : DialogFragment(R.layout.fragment_encrypt_decryp
         }
         
         // 生成加密后的文件路径，避免覆盖原文件
-        val originalFile = File(bookPath)
+        val originalFile = File(path)
         val encryptedFileName = originalFile.nameWithoutExtension + "_encrypted.pdf"
         val encryptedFilePath = File(originalFile.parentFile, encryptedFileName).absolutePath
         
         progressDialog.show()
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
-                PDFCreaterHelper.encryptPDF(bookPath, encryptedFilePath, password, password)
+                PDFCreaterHelper.encryptPDF(path, encryptedFilePath, password, password)
             }
             if (result){
                 val successMsg = getString(R.string.encrypt_decrypt_encrypt_success, encryptedFilePath)
@@ -221,7 +223,8 @@ class EncryptOrDecryptFragment : DialogFragment(R.layout.fragment_encrypt_decryp
     }
 
     private fun decrypt() {
-        if (bookPath.isNullOrEmpty()) {
+        val path = bookPath
+        if (path.isNullOrEmpty()) {
             Toast.makeText(activity, R.string.encrypt_decrypt_select_pdf_first, Toast.LENGTH_SHORT).show()
             return
         }
@@ -232,14 +235,14 @@ class EncryptOrDecryptFragment : DialogFragment(R.layout.fragment_encrypt_decryp
         }
         
         // 生成解密后的文件路径，避免覆盖原文件
-        val originalFile = File(bookPath)
+        val originalFile = File(path)
         val decryptedFileName = originalFile.nameWithoutExtension + "_decrypted.pdf"
         val decryptedFilePath = File(originalFile.parentFile, decryptedFileName).absolutePath
         
         progressDialog.show()
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
-                PDFCreaterHelper.decryptPDF(bookPath, decryptedFilePath, password)
+                PDFCreaterHelper.decryptPDF(path, decryptedFilePath, password)
             }
             if (result) {
                 val successMsg = getString(R.string.encrypt_decrypt_decrypt_success, decryptedFilePath)

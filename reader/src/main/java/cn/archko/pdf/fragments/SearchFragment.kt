@@ -145,14 +145,12 @@ open class SearchFragment : DialogFragment(R.layout.dialog_search_doc) {
                 .collectLatest { res ->
                     if (res is ResponseHandler.Success) {
                         binding.progressCircular.visibility = View.GONE
-                        if (res.data != null) {
-                            val list = res.data as List<SearchResult>
-                            textAdapter?.data = list.toMutableList()
-                            textAdapter?.notifyDataSetChanged()
-                            if (list.isEmpty()) {
-                                Toast.makeText(requireContext(), "No Results", Toast.LENGTH_SHORT)
-                                    .show()
-                            }
+                        val list = res.data
+                        textAdapter?.data = list.toMutableList()
+                        textAdapter?.notifyDataSetChanged()
+                        if (list.isEmpty()) {
+                            Toast.makeText(requireContext(), "No Results", Toast.LENGTH_SHORT)
+                                .show()
                         }
                     }
                 }
@@ -190,7 +188,7 @@ open class SearchFragment : DialogFragment(R.layout.dialog_search_doc) {
                 page.text = String.format("%s", searchResult?.page?.plus(1))
 
                 // 高亮关键词
-                val text = searchResult?.context?.ifBlank { searchResult?.text } ?: ""
+                val text = searchResult?.context?.ifBlank { searchResult.text } ?: ""
                 val spannableString = SpannableString(text)
                 val keyword = this@SearchFragment.keyword
 

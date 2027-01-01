@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import cn.archko.pdf.core.entity.APage
 import cn.archko.pdf.core.entity.CropMode
@@ -27,6 +28,7 @@ import com.archko.reader.pdf.entity.Item
 import com.archko.reader.pdf.entity.ReflowCacheBean
 import java.io.File
 import java.io.FileInputStream
+import java.io.InputStream
 import java.util.Collections
 import java.util.LinkedHashMap
 import kotlin.math.ceil
@@ -399,6 +401,15 @@ public class ImagesDecoder(
     /**
      * 获取或创建BitmapRegionDecoder，按访问顺序淘汰，最多缓存5个
      */
+    @Suppress("DEPRECATION")
+    private fun createRegionDecoder(inputStream: InputStream): BitmapRegionDecoder? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            BitmapRegionDecoder.newInstance(inputStream)
+        } else {
+            BitmapRegionDecoder.newInstance(inputStream, false)
+        }
+    }
+
     private fun getRegionDecoder(index: Int): BitmapRegionDecoder? {
         if (index >= documents.size) return null
 
@@ -410,14 +421,14 @@ public class ImagesDecoder(
                     val pfd = contentResolver.openFileDescriptor(uri, "r")
                     if (pfd != null) {
                         ParcelFileDescriptor.AutoCloseInputStream(pfd).use { inputStream ->
-                            BitmapRegionDecoder.newInstance(inputStream, false)
+                            createRegionDecoder(inputStream)
                         }
                     } else {
                         null
                     }
                 } else if (doc.path != null) {
                     FileInputStream(File(doc.path)).use { inputStream ->
-                        BitmapRegionDecoder.newInstance(inputStream, false)
+                        createRegionDecoder(inputStream)
                     }
                 } else {
                     null

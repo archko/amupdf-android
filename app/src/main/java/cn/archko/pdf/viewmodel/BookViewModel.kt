@@ -157,7 +157,7 @@ class BookViewModel : ViewModel() {
                 if (refresh) {
                     nKey = 0
                 }
-                val progresses: List<BookProgress>? = progressDao.getFavoriteProgresses(
+                val progresses = progressDao.getFavoriteProgresses(
                     PAGE_SIZE * nKey,
                     PAGE_SIZE,
                     "1"
@@ -168,7 +168,7 @@ class BookViewModel : ViewModel() {
                 var entry: FileBean
                 var file: File
                 val path = sdcardRoot
-                progresses?.map {
+                progresses.map {
                     file = File(path + "/" + it.path)
                     entry = FileBean(FileBean.FAVORITE, file, showExtension)
                     entry.bookProgress = it
@@ -188,7 +188,8 @@ class BookViewModel : ViewModel() {
                     _uiFavoritiesModel.value.nextKey = null
                 }
                 Logcat.d("loadFavorities, nKey:$nKey,count:$count, hasMore:$hasMore .value:${_uiFavoritiesModel.value.nextKey}")
-                val oldList = if (refresh) ArrayList() else _uiFavoritiesModel.value.list
+                val oldList: List<FileBean> =
+                    if (refresh) emptyList() else _uiFavoritiesModel.value.list.orEmpty()
                 val nList = ArrayList(oldList)
                 nList.addAll(entryList)
                 emit(nList)

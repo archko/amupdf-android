@@ -19,7 +19,7 @@ object BookProgressParser {
         val tmp = JSONObject()
         try {
             tmp.put("index", progress.index)
-            tmp.put("path", URLEncoder.encode(progress.path))
+            tmp.put("path", URLEncoder.encode(progress.path, Charsets.UTF_8.name()))
             tmp.put("name", progress.name)
             tmp.put("ext", progress.ext)
             tmp.put("md5", progress.md5)
@@ -57,7 +57,9 @@ object BookProgressParser {
         }
         var bean: BookProgress? = null
         try {
-            bean = BookProgress(URLDecoder.decode(jsonobject.optString("path")))
+            bean = BookProgress(
+                URLDecoder.decode(jsonobject.optString("path"), Charsets.UTF_8.name())
+            )
             bean.index = jsonobject.optInt("index")
             bean.name = jsonobject.optString("name")
             bean.ext = jsonobject.optString("ext")
@@ -107,7 +109,7 @@ object BookProgressParser {
         var i = 0
         try {
             val json = JSONObject(jo)
-            val jsonarray = json.optJSONArray("root")
+            val jsonarray = json.optJSONArray("root") ?: return arraylist
             val len = jsonarray.length()
             var bean: BookProgress?
             while (i < len) {

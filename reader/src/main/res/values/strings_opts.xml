@@ -281,7 +281,7 @@
 
     <!-- AI Error Messages -->
     <string name="ai_unsupported_provider">Unsupported AI provider: %s</string>
-    <string name="ai_api_request_failed">API request failed: %d %s</string>
+    <string name="ai_api_request_failed">API request failed: %1$d %2$s</string>
     <string name="ai_api_empty_response">API returned empty response body</string>
     <string name="ai_empty_response">AI returned empty response</string>
     <string name="ai_api_call_failed">API call failed: %s</string>

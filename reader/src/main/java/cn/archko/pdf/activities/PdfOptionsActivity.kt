@@ -393,7 +393,7 @@ class PdfOptionsActivity : FragmentActivity() {
 
             init {
                 itemView.setOnClickListener {
-                    val position = adapterPosition
+                    val position = bindingAdapterPosition
                     if (position != RecyclerView.NO_POSITION) {
                         if (position == labels.size - 1) {
                             // 显示自定义矩阵弹窗

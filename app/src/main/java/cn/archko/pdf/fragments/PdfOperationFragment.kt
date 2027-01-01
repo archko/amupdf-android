@@ -2,7 +2,7 @@ package cn.archko.pdf.fragments
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.ProgressDialog
+import cn.archko.pdf.widgets.AppProgressDialog
 import android.content.DialogInterface
 import android.content.Intent
 import android.os.Bundle
@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 class PdfOperationFragment : DialogFragment(R.layout.fragment_pdf_opt) {
 
     private lateinit var binding: FragmentPdfOptBinding
-    protected lateinit var progressDialog: ProgressDialog
+    protected lateinit var progressDialog: AppProgressDialog
 
     private var mDataListener: DataListener? = null
     private var txtPath: String? = null
@@ -57,7 +57,7 @@ class PdfOperationFragment : DialogFragment(R.layout.fragment_pdf_opt) {
         var themeId = cn.archko.pdf.R.style.AppTheme
         setStyle(STYLE_NO_TITLE, themeId)
 
-        progressDialog = ProgressDialog(activity)
+        progressDialog = AppProgressDialog(requireContext())
         progressDialog.setMessage("Waiting...")
         progressDialog.setCanceledOnTouchOutside(false)
     }

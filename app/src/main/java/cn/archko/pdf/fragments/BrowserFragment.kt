@@ -247,6 +247,7 @@ open class BrowserFragment : RefreshableFragment(), SwipeRefreshLayout.OnRefresh
         pathTextView.text = mCurrentPath
     }
 
+    @Suppress("UNCHECKED_CAST")
     private fun emitScannerBean(args: Array<Any?>) {
         val path = args[0] as String
         if (TextUtils.equals(mCurrentPath, path)) {

@@ -129,7 +129,7 @@ class AnnotationManager(val path: String?) {
     }
 
     fun toJson(): String {
-        val file = File(path)
+        val file = File(path.orEmpty())
         val size = file.length()
         val fileName = file.name
         return try {
@@ -211,7 +211,7 @@ class AnnotationManager(val path: String?) {
     private fun fromJson(json: String) {
         try {
             annotations.clear()
-            val file = File(path)
+            val file = File(path.orEmpty())
             val size = file.length()
             val fileName = file.name
             val jsonObj = JSONObject(json)
@@ -283,7 +283,7 @@ class AnnotationManager(val path: String?) {
     }
 
     private fun getAnnotationCacheFile(): File {
-        val file = File(path)
+        val file = File(path.orEmpty())
         val fileName = file.nameWithoutExtension
         val dir = FileUtils.getStorageDir("amupdf")
         return File(dir, "anno/$fileName.json")

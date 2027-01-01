@@ -2,7 +2,7 @@ package cn.archko.pdf.fragments
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.ProgressDialog
+import cn.archko.pdf.widgets.AppProgressDialog
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -39,7 +39,7 @@ import java.io.File
 class MergePdfFragment : DialogFragment(R.layout.fragment_merge_pdf) {
 
     private lateinit var binding: FragmentMergePdfBinding
-    protected lateinit var progressDialog: ProgressDialog
+    protected lateinit var progressDialog: AppProgressDialog
 
     private var mDataListener: DataListener? = null
     private val selectedFiles = mutableListOf<String>()
@@ -54,7 +54,7 @@ class MergePdfFragment : DialogFragment(R.layout.fragment_merge_pdf) {
         var themeId = cn.archko.pdf.R.style.AppTheme
         setStyle(STYLE_NO_TITLE, themeId)
 
-        progressDialog = ProgressDialog(activity)
+        progressDialog = AppProgressDialog(requireContext())
         progressDialog.setMessage("合并中...")
     }
 

@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import cn.archko.pdf.R
@@ -120,10 +121,10 @@ open class OutlineFragment : Fragment(R.layout.fragment_outline) {
         }
         Logcat.d(String.format("found:%s, currentPage:%s", found, currentPage))
         if (found >= 0) {
-            binding.recyclerView?.viewTreeObserver?.addOnGlobalLayoutListener(object :
+            binding.recyclerView.viewTreeObserver.addOnGlobalLayoutListener(object :
                 ViewTreeObserver.OnGlobalLayoutListener {
                 override fun onGlobalLayout() {
-                    binding.recyclerView?.viewTreeObserver?.removeOnGlobalLayoutListener(this)
+                    binding.recyclerView.viewTreeObserver.removeOnGlobalLayoutListener(this)
                     (binding.recyclerView.layoutManager as LinearLayoutManager)
                         .scrollToPositionWithOffset(found, -10)
                 }
@@ -152,7 +153,9 @@ open class OutlineFragment : Fragment(R.layout.fragment_outline) {
 
         override fun onBind(data: OutlineLink, position: Int) {
             if (position == found) {
-                root.setBackgroundColor(root.context.resources.getColor(R.color.toc_color_bg))
+                root.setBackgroundColor(
+                    ContextCompat.getColor(root.context, R.color.toc_color_bg)
+                )
             } else {
                 root.setBackgroundColor(Color.TRANSPARENT)
             }

@@ -12,6 +12,7 @@ import cn.archko.pdf.core.utils.Utils
 class ExtraSpaceLinearLayoutManager(private val context: Context?, orientation: Int = VERTICAL) :
     LinearLayoutManager(context, orientation, false) {
 
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun getExtraLayoutSpace(state: RecyclerView.State?): Int {
         return Utils.getScreenHeightPixelWithOrientation(context as Activity)
     }

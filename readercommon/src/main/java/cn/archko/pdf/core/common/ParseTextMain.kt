@@ -3,8 +3,8 @@ package cn.archko.pdf.core.common
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.text.Html
 import android.text.TextUtils
+import androidx.core.text.HtmlCompat
 import cn.archko.pdf.core.entity.BitmapBean
 import cn.archko.pdf.core.entity.ReflowBean
 import cn.archko.pdf.core.utils.BitmapUtils
@@ -25,7 +25,8 @@ object ParseTextMain {
         val list = txtParser.parseAsList(content, pageIndex)
         for (reflowBean in list) {
             if (ReflowBean.TYPE_STRING == reflowBean.type) {
-                reflowBean.data = Html.fromHtml(reflowBean.data).toString()
+                reflowBean.data =
+                    HtmlCompat.fromHtml(reflowBean.data.orEmpty(), HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
             }
         }
         return list

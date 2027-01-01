@@ -316,9 +316,6 @@ OutlineListener, AViewController {
         val pages = pageSizeBean.list ?: return
         Logcat.d(TAG, "doLoadDoc:${pageSizeBean.crop}, ${pages.size}")
         this.mPageSizes = pages
-        if (null == mPageSizes) {
-            return
-        }
 
         docViewModel.setPageCount(mPageSizes.size)
 

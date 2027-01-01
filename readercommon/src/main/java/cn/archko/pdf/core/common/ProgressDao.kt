@@ -29,20 +29,20 @@ interface ProgressDao {
     fun getProgress(name: String, inRecent: Int): BookProgress?
 
     @Query("SELECT * FROM progress order by record_last_timestamp desc")
-    fun getAllProgress(): List<BookProgress>?
+    fun getAllProgress(): List<BookProgress>
 
     @Query("SELECT * FROM progress order by record_last_timestamp desc limit :start, :count")
-    fun getProgresses(start: Int, count: Int): List<BookProgress>?
+    fun getProgresses(start: Int, count: Int): List<BookProgress>
 
     @Query("SELECT * FROM progress where is_in_recent = :is_in_recent order by record_last_timestamp desc limit :start, :count")
-    fun getProgresses(start: Int, count: Int, is_in_recent: Int): List<BookProgress>?
+    fun getProgresses(start: Int, count: Int, is_in_recent: Int): List<BookProgress>
 
     @Query("SELECT * FROM progress where is_favorited = :is_favorited order by record_last_timestamp desc limit :start, :count")
     fun getFavoriteProgresses(
         start: Int,
         count: Int,
         is_favorited: String
-    ): List<BookProgress>?
+    ): List<BookProgress>
 
     @Query("SELECT count(_id) FROM progress")
     fun progressCount(): Int
@@ -63,10 +63,10 @@ interface ProgressDao {
     fun getFavoriteProgressCount(isFavorited: Int): Int
 
     @Query("SELECT * FROM progress where is_in_recent='0' and name like '%' || :keyword || '%' order by record_last_timestamp desc ")
-    fun searchHistory(keyword: String): List<BookProgress>?
+    fun searchHistory(keyword: String): List<BookProgress>
 
     @Query("SELECT * FROM progress where is_favorited='1' and name like '%' || :keyword || '%' order by record_last_timestamp desc ")
-    fun searchFavorite(keyword: String): List<BookProgress>?
+    fun searchFavorite(keyword: String): List<BookProgress>
 
     //===================== book note =====================
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -79,10 +79,10 @@ interface ProgressDao {
     fun updateBooknote(booknote: Booknote)
 
     @Query("SELECT * FROM booknote WHERE path = :path order by page")
-    fun getBooknote(path: String): List<Booknote>?
+    fun getBooknote(path: String): List<Booknote>
 
     @Query("SELECT * FROM booknote WHERE progress_id = :progressId order by page")
-    fun getBooknote(progressId: Int): List<Booknote>?
+    fun getBooknote(progressId: Int): List<Booknote>
 
     @Query("Delete FROM booknote where _id = :noteid")
     fun deleteBooknote(noteid: Int)
@@ -102,10 +102,10 @@ interface ProgressDao {
     fun updateBookmark(bookmark: Bookmark)
 
     @Query("SELECT * FROM bookmark WHERE path = :path order by page")
-    fun getBookmark(path: String): List<Bookmark>?
+    fun getBookmark(path: String): List<Bookmark>
 
     @Query("SELECT * FROM bookmark WHERE progress_id = :progressId order by page")
-    fun getBookmark(progressId: Int): List<Bookmark>?
+    fun getBookmark(progressId: Int): List<Bookmark>
 
     @Query("Delete FROM bookmark where _id = :noteid")
     fun deleteBookmark(noteid: Int)

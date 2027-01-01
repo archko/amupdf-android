@@ -48,7 +48,7 @@ class BookmarkEditDialog : DialogFragment() {
     ): View? {
         dialog?.apply {
             window!!.setBackgroundDrawable(androidx.core.content.ContextCompat.getDrawable(requireContext(), R.drawable.dialog_background))
-            window!!.decorView?.elevation = 16f // 16dp 的阴影深度，可根据需要调整
+            window!!.decorView.elevation = 16f // 16dp 的阴影深度，可根据需要调整
             val lp: WindowManager.LayoutParams = window!!.attributes
             lp.dimAmount = 0.5f 
             lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND

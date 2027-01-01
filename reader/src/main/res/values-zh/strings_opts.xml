@@ -230,7 +230,7 @@
 
     <!-- AI 错误信息 -->
     <string name="ai_unsupported_provider">不支持的 AI 提供商: %s</string>
-    <string name="ai_api_request_failed">API 请求失败: %d %s</string>
+    <string name="ai_api_request_failed">API 请求失败: %1$d %2$s</string>
     <string name="ai_api_empty_response">API 返回空响应体</string>
     <string name="ai_empty_response">AI 返回空响应</string>
     <string name="ai_api_call_failed">API 调用失败: %s</string>

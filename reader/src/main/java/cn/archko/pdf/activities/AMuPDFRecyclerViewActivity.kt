@@ -345,10 +345,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
 
     private fun setFullScreen() {
         window.requestFeature(Window.FEATURE_NO_TITLE)
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_FULLSCREEN,
-            WindowManager.LayoutParams.FLAG_FULLSCREEN
-        )
+        StatusBarHelper.setFullScreenFlag(window, true)
     }
 
     private fun initTouchParams() {
@@ -1110,14 +1107,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
 
-            if (fullscreen) {
-                window.setFlags(
-                    WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                    WindowManager.LayoutParams.FLAG_FULLSCREEN
-                )
-            } else {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-            }
+            StatusBarHelper.setFullScreenFlag(window, fullscreen)
         }
         updateControls()
         Logcat.d("onResume $pendingPos")
