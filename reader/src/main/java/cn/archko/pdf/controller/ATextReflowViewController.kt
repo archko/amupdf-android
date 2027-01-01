@@ -195,6 +195,7 @@ class ATextReflowViewController(
 
     override fun onDestroy() {
         pdfViewModel.destroy()
+        super.onDestroy()
     }
 
     //===========================================

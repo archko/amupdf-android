@@ -224,6 +224,7 @@ OutlineListener, AViewController {
     }
 
     override fun onDestroy() {
+        super.onDestroy()
     }
 
 }

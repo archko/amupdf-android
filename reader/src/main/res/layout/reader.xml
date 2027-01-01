@@ -128,26 +128,6 @@
                         android:src="@drawable/ic_ocr" />
 
                     <ImageButton
-                        android:id="@+id/aiButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:background="@drawable/button"
-                        android:contentDescription="ai"
-                        android:src="@drawable/ic_ai"
-                        android:visibility="visible"
-                        tools:visibility="visible" />
-
-                    <ImageButton
-                        android:id="@+id/bookmarkButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:background="@drawable/button"
-                        android:contentDescription="ai"
-                        android:src="@drawable/ic_bookmark"
-                        android:visibility="visible"
-                        tools:visibility="visible" />
-
-                    <ImageButton
                         android:id="@+id/searchButton"
                         android:layout_width="42dp"
                         android:layout_height="42dp"
@@ -371,6 +351,28 @@
                 android:background="@drawable/button"
                 android:contentDescription="columns"
                 android:src="@drawable/ic_column_one" />
+
+            <ImageButton
+                android:id="@+id/aiButton"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/button"
+                android:contentDescription="ai"
+                android:src="@drawable/ic_ai"
+                android:visibility="visible"
+                tools:visibility="visible" />
+
+            <ImageButton
+                android:id="@+id/bookmarkButton"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/button"
+                android:contentDescription="bookmark"
+                android:src="@drawable/ic_bookmark"
+                android:visibility="visible"
+                tools:visibility="visible" />
         </LinearLayout>
 
         <TextView

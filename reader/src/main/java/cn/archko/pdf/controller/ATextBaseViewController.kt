@@ -73,7 +73,8 @@ abstract class ATextBaseViewController(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+            // 父容器 reflow_layout 已位于底部工具栏上方,这里不要再 alignParentBottom,
+            // 否则 wrap_content 的父容器会被撑满可用高度,遮挡并拦截顶部工具栏的点击.
             mControllerLayout.addView(mStyleControls, lp)
         }
 
@@ -174,6 +175,11 @@ abstract class ATextBaseViewController(
     }
 
     override fun toggleThumbnail() {
+    }
+
+    override fun onDestroy() {
+        mStyleControls?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        mStyleControls = null
     }
 
 }

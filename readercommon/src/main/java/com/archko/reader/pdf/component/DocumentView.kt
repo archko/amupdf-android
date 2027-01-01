@@ -42,7 +42,9 @@ private const val MAX_ZOOM = 30f
 private const val TILE_REFRESH_INTERVAL_MS = 32L
 
 // OverScroller 默认摩擦系数约为 0.015，降低后 fling 滑行更久、惯性更强
-private const val FLING_FRICTION = 0.009f
+private const val FLING_FRICTION = 0.005f
+// 适当放大 fling 初速度，让长距离滚动更接近 iOS 的惯性手感
+private const val FLING_VELOCITY_SCALE = 1.15f
 
 /**
  * Android View 实现的文档视图
@@ -125,6 +127,7 @@ class DocumentView @JvmOverloads constructor(
     }
 
     var onPageChanged: ((page: Int) -> Unit)? = null
+    var onSingleTap: ((MotionEvent) -> Boolean)? = null
     var onDoubleTapToolbar: (() -> Unit)? = null
     var onTapNonPageArea: ((pageIndex: Int) -> Unit)? = null
     var onSaveDocument: ((
@@ -730,8 +733,8 @@ class DocumentView @JvmOverloads constructor(
         overScroller.fling(
             offset.x.roundToInt(),
             offset.y.roundToInt(),
-            offsetVelocityX.roundToInt(),
-            offsetVelocityY.roundToInt(),
+            (offsetVelocityX * FLING_VELOCITY_SCALE).roundToInt(),
+            (offsetVelocityY * FLING_VELOCITY_SCALE).roundToInt(),
             minX,
             maxX,
             minY,
@@ -752,6 +755,9 @@ class DocumentView @JvmOverloads constructor(
     }
 
     private fun handleSingleTap(e: MotionEvent) {
+        if (onSingleTap?.invoke(e) == true) {
+            return
+        }
         val pvs = pageViewState ?: return
         val tapPos = Offset(e.x, e.y)
         val doc = pvs.viewport.toDoc(tapPos)

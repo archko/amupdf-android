@@ -308,11 +308,11 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         }
     }
 
-    private fun updateControls() {
+    private fun updateControls(page: Int = getCurrentPos()) {
         pageController?.apply {
             setOrientation(docViewModel.bookProgress?.scrollOrientation ?: 1)
             updateTitle(mPath)
-            update(docViewModel.getPageCount(), getCurrentPos())
+            update(docViewModel.getPageCount(), page)
             /*showReflow(docViewModel.getReflow())
             showReflowImage(docViewModel.getReflow())
             orientation = docViewModel.bookProgress?.scrollOrientation ?: 1
@@ -527,7 +527,7 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
         docViewModel.setCurrentPage(pos)
 
         createControls()
-        updateControls()
+        updateControls(pos)
 
         if (!initViewController()) {
             viewController?.notifyDataSetChanged()
@@ -942,19 +942,19 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
             .withPage(aPage, ds)
             .withListener { rect: Rect ->
                 controller?.applyManualCrop(rect, null)
-                onManualCropApplied()
+                onManualCropApplied(pos)
             }
             .withParityListener { rect: Rect ->
                 controller?.applyManualCrop(rect, aPage.index % 2)
-                onManualCropApplied()
+                onManualCropApplied(pos)
             }
             .show(supportFragmentManager, "ManualCropDialog")
     }
 
-    private fun onManualCropApplied() {
+    private fun onManualCropApplied(pos: Int) {
         docViewModel.storeCropMode(CropMode.MANUAL)
         viewMode = ViewMode.CROP
-        applyViewMode(getCurrentPos())
+        applyViewMode(pos)
         setReflowButton(docViewModel.getReflow())
     }
 

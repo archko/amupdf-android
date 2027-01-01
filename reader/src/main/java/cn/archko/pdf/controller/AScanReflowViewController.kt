@@ -122,7 +122,7 @@ OutlineListener, AViewController {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+            // 父容器已位于底部工具栏上方,避免 alignParentBottom 把 wrap_content 父容器撑满而遮挡顶部工具栏.
             mControllerLayout.addView(mStyleControls, lp)
         }
         fontSlider?.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
@@ -664,6 +664,8 @@ OutlineListener, AViewController {
     override fun onDestroy() {
         Logcat.d(TAG, "ScanReflow.onDestroy")
         decodeService?.recycle()
+        mStyleControls?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        mStyleControls = null
     }
 
     //===========================================

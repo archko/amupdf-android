@@ -106,6 +106,14 @@ class AlbumViewerActivity : FragmentActivity() {
                 documentView.onDoubleTapToolbar = {
                     controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 }
+                documentView.onSingleTap = {
+                    if (controls.visibility == View.VISIBLE) {
+                        controls.visibility = View.GONE
+                        true
+                    } else {
+                        false
+                    }
+                }
                 pageSlider?.max = (pageCount - 1).coerceAtLeast(0)
                 updatePageProgress(0)
             }
