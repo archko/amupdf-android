@@ -3,7 +3,6 @@ package cn.archko.pdf.adapters
 import android.content.Context
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
-import androidx.recyclerview.widget.RecyclerView
 import cn.archko.pdf.common.StyleHelper
 import cn.archko.pdf.core.App
 import cn.archko.pdf.core.cache.ReflowViewCache
