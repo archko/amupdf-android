@@ -169,15 +169,17 @@ class FileInfoFragment : DialogFragment() {
         mFileName.text = file?.name
         mFileSize.text = Utils.getFileSize(mEntry!!.fileSize)
 
-        if (null == bookProgress || bookProgress?.pageCount == 0) {
-            try {
-                bookProgress = progressDao.getProgress(file!!.name, BookProgress.ALL)
-            } catch (e: Exception) {
-                e.printStackTrace()
+        try {
+            val latestProgress = progressDao.getProgress(file!!.name, BookProgress.ALL)
+            if (latestProgress != null) {
+                bookProgress = latestProgress
+                mEntry!!.bookProgress = latestProgress
             }
-            if (null == bookProgress) {
-                bookProgress = BookProgress(FileUtils.getRealPath(file!!.absolutePath))
-            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        if (null == bookProgress) {
+            bookProgress = BookProgress(FileUtils.getRealPath(file!!.absolutePath))
         }
 
         showProgress(bookProgress!!)
@@ -207,13 +209,14 @@ class FileInfoFragment : DialogFragment() {
 
     private fun showProgress(progress: BookProgress) {
         if (null != bookProgress && bookProgress!!.pageCount > 0) {
-            var text = DateUtils.formatTime(progress.firstTimestampe, DateUtils.TIME_FORMAT_TWO)
-            val percent = progress.page * 100f / progress.pageCount
+            var text = DateUtils.formatTime(progress.lastTimestampe, DateUtils.TIME_FORMAT_TWO)
+            val currentPage = progress.page.coerceIn(0, progress.pageCount)
+            val percent = currentPage * 100f / progress.pageCount
             val b = BigDecimal(percent.toDouble())
             text += "       " + b.setScale(2, RoundingMode.HALF_UP).toFloat() + "%"
             mLastRead.text = text
             mProgressBar.max = progress.pageCount
-            mProgressBar.progress = progress.page
+            mProgressBar.progress = currentPage
 
             //mReadCount.text = progress.readTimes.toString()
             updatePageCount()
@@ -236,6 +239,7 @@ class FileInfoFragment : DialogFragment() {
 
                     withContext(Dispatchers.Main) {
                         if (stats != null) {
+                            syncStatsWithProgress(stats)
                             showReadingStats(stats)
                         } else {
                             hideReadingStats()
@@ -255,6 +259,41 @@ class FileInfoFragment : DialogFragment() {
 
     private fun getFileName(path: String): String {
         return File(path).name
+    }
+
+    private fun syncStatsWithProgress(stats: cn.archko.pdf.core.entity.ReadingStats) {
+        val progress = bookProgress ?: return
+        val totalPages = progress.pageCount
+        var changed = false
+        if (totalPages > 0) {
+            val oldTotal = stats.totalPages
+            if (oldTotal > 0 && oldTotal != totalPages) {
+                stats.completedPages = ((stats.completedPages.toLong() * totalPages +
+                        oldTotal / 2) / oldTotal).toInt().coerceIn(0, totalPages)
+                changed = true
+            } else if (oldTotal == 0) {
+                stats.completedPages = stats.completedPages.coerceIn(0, totalPages)
+                changed = true
+            }
+            if (stats.totalPages != totalPages) {
+                stats.totalPages = totalPages
+                changed = true
+            }
+            val currentPage = progress.page.coerceIn(0, totalPages)
+            if (currentPage > stats.completedPages) {
+                stats.completedPages = currentPage
+                changed = true
+            }
+        }
+        if (changed) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    Graph.database.readingStatsDao().updateStats(stats)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
     }
 
     private fun showReadingStats(stats: cn.archko.pdf.core.entity.ReadingStats) {

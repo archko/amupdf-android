@@ -595,7 +595,7 @@ object IntentFile {
                 || path.endsWith(".xps", true)
                 || path.endsWith(".cbz", true)
                 || path.endsWith(".epub", true)
-                || path.endsWith(".mobi", true)
+                || isMobi(path)
                 || path.endsWith(".pptx", true)
                 || path.endsWith(".docx", true)
                 || path.endsWith(".doc", true)
@@ -605,7 +605,7 @@ object IntentFile {
     fun isReflowable(path: String): Boolean {
         return path.endsWith(".cbz", true)
                 || path.endsWith(".epub", true)
-                || path.endsWith(".mobi", true)
+                || isMobi(path)
                 || path.endsWith(".pptx", true)
                 || path.endsWith(".docx", true)
                 || path.endsWith(".doc", true)

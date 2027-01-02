@@ -197,6 +197,11 @@ public class BookmarkViewModel : ViewModel() {
             _currentStats.value = newStats
             println("BookmarkViewModel.startSession: 创建新统计记录 $newStats")
         } else {
+            // 流式文档字体/样式变化或重开后总页数可能变化，需要同步更新
+            if (totalPages > 0 && stats.totalPages != totalPages) {
+                scaleCompletedPages(stats, totalPages)
+                Graph.database.readingStatsDao().updateStats(stats)
+            }
             _currentStats.value = stats
             println("BookmarkViewModel.startSession: 加载已有统计记录 $stats")
         }
@@ -209,7 +214,8 @@ public class BookmarkViewModel : ViewModel() {
         path: String,
         sessionDuration: Long,  // 本次阅读时长（秒）
         currentPage: Int,
-        bookmarkCount: Int
+        bookmarkCount: Int,
+        totalPages: Int = 0
     ) {
         viewModelScope.launch {
             val name = path.getFileName()
@@ -235,9 +241,22 @@ public class BookmarkViewModel : ViewModel() {
                     consecutiveDays = if (daysDiff == 1) consecutiveDays + 1 else 1
                 }
 
+                // 流式文档字体/样式变化或重开后总页数可能变化
+                if (totalPages > 0 && stats.totalPages != totalPages) {
+                    scaleCompletedPages(stats, totalPages)
+                }
+
                 // 更新页面进度
-                if (currentPage > completedPages) {
-                    completedPages = currentPage
+                val page = if (stats.totalPages > 0) {
+                    currentPage.coerceIn(0, stats.totalPages)
+                } else {
+                    currentPage.coerceAtLeast(0)
+                }
+                if (page > completedPages) {
+                    completedPages = page
+                }
+                if (stats.totalPages > 0) {
+                    completedPages = completedPages.coerceIn(0, stats.totalPages)
                 }
 
                 // 更新计数
@@ -255,6 +274,19 @@ public class BookmarkViewModel : ViewModel() {
      */
     public suspend fun getTotalReadingTime(): Long {
         return Graph.database.readingStatsDao().getTotalReadingTime() ?: 0L
+    }
+
+    private fun scaleCompletedPages(stats: ReadingStats, newTotalPages: Int) {
+        if (newTotalPages <= 0) {
+            return
+        }
+        val oldTotalPages = stats.totalPages
+        if (oldTotalPages > 0 && oldTotalPages != newTotalPages) {
+            stats.completedPages = ((stats.completedPages.toLong() * newTotalPages +
+                    oldTotalPages / 2) / oldTotalPages).toInt()
+        }
+        stats.totalPages = newTotalPages
+        stats.completedPages = stats.completedPages.coerceIn(0, newTotalPages)
     }
 
     private fun getCurrentDate(): String {

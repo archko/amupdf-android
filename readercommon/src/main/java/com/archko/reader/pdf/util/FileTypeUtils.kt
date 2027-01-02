@@ -11,7 +11,7 @@ private val IMAGE_EXTENSIONS = setOf(
 )
 
 private val DOCUMENT_EXTENSIONS = setOf(
-    "pdf", "epub", "mobi", "xps", "fb", "fb2",
+    "pdf", "epub", "mobi", "azw", "azw2", "azw3", "azw4", "xps", "fb", "fb2",
     "pptx", "docx", "doc", "djvu", "djv", "txt", "md",
     "html", "xhtml", "svg"
 )
@@ -48,7 +48,8 @@ object FileTypeUtils {
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "text/plain", "text/html", "text/markdown", "image/svg+xml",
-                "application/x-mobipocket-ebook", "application/vnd.ms-xpsdocument",
+                "application/x-mobipocket-ebook", "application/vnd.amazon.ebook",
+                "application/vnd.ms-xpsdocument",
                 "application/x-fictionbook+xml", "image/vnd.djvu",
                 "application/vnd.comicbook+zip", "application/x-cbz"
             ) -> true
@@ -129,7 +130,10 @@ object FileTypeUtils {
 
     fun isReflowable(path: String): Boolean {
         val ext = path.substringAfterLast('.', "").lowercase()
-        return ext in setOf("cbz", "epub", "mobi", "pptx", "docx", "doc", "xlsx", "html", "xhtml", "txt", "md")
+        return ext in setOf(
+            "cbz", "epub", "mobi", "azw", "azw2", "azw3", "azw4",
+            "pptx", "docx", "doc", "xlsx", "html", "xhtml", "txt", "md"
+        )
     }
 
     fun isSupportedImageForCreater(path: String): Boolean {

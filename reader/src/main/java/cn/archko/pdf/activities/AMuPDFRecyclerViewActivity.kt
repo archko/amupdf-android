@@ -1067,7 +1067,8 @@ class AMuPDFRecyclerViewActivity : AnalysticActivity(), OutlineListener {
                 path = mPath!!,
                 sessionDuration = sessionDuration,
                 currentPage = currentPage,
-                bookmarkCount = bookmarkCount
+                bookmarkCount = bookmarkCount,
+                totalPages = docViewModel.getPageCount()
             )
         }
 

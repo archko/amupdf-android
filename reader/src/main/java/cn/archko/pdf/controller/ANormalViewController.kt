@@ -501,20 +501,26 @@ open class ANormalViewController(
     override fun onResume() {
     }
 
+    protected fun saveCurrentProgress(pageCount: Int, page: Int) {
+        if (null == docViewModel.bookProgress || pageCount <= 0) {
+            return
+        }
+        docViewModel.saveBookProgress(
+            mPath,
+            pageCount,
+            page,
+            documentView.getZoom() * 1000f,
+            documentView.getDocumentScrollX(),
+            documentView.getDocumentScrollY(),
+            documentView.getCurrentPageOffsetX(),
+            documentView.getCurrentPageOffsetY(),
+            toOldOrientation(documentView.getOriention())
+        )
+    }
+
     override fun onPause() {
         if (null != docViewModel.bookProgress && null != mPageSizes && mPageSizes!!.isNotEmpty()) {
-            val savePos = getCurrentPos()
-            docViewModel.saveBookProgress(
-                mPath,
-                mPageSizes!!.size,
-                savePos,
-                documentView.getZoom() * 1000f,
-                documentView.getDocumentScrollX(),
-                documentView.getDocumentScrollY(),
-                documentView.getCurrentPageOffsetX(),
-                documentView.getCurrentPageOffsetY(),
-                toOldOrientation(documentView.getOriention())
-            )
+            saveCurrentProgress(mPageSizes!!.size, getCurrentPos())
         }
     }
 

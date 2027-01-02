@@ -235,8 +235,8 @@ public abstract class DefaultPageController implements IPageController, View.OnC
             return;
         }
         columnButton.setImageResource(twoColumn
-                                      ? R.drawable.ic_column_two
-                                      : R.drawable.ic_column_one);
+                                      ? R.drawable.ic_column_one
+                                      : R.drawable.ic_column_two);
         columnButton.setColorFilter(twoColumn
                                     ? Color.argb(0xFF, 0, 255, 0)
                                     : Color.argb(0xFF, 255, 255, 255));

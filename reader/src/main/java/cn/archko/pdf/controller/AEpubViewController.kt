@@ -92,5 +92,7 @@ class AEpubViewController(
         docViewModel.setCurrentPage(pos)
         documentView.reloadPages(list, progress)
         pageController?.update(count, pos)
+        // 重新排版后页码与总页数会变化，立即保存，避免历史详情显示旧进度
+        saveCurrentProgress(count, pos)
     }
 }
